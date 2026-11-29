@@ -1,14 +1,23 @@
+import { Link } from 'react-router-dom';
 import { formatRelative } from '../../lib/dates';
 import { PROJECT_TYPE_LABELS } from '../../lib/requestStatus';
 import { appCardClasses } from '../app/cardStyles';
+import { focusRing } from '../landing/focusRing';
 import StatusBadge from '../StatusBadge';
 import StepProgress from '../StepProgress';
 
-// "View all" is left out until the My requests page exists.
 function RequestList({ requests }) {
   return (
     <section className={`${appCardClasses} p-6`}>
-      <h2 className="text-xl font-bold text-navy-deep">My requests</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-bold text-navy-deep">My requests</h2>
+        <Link
+          to="/requests"
+          className={`inline-flex min-h-11 items-center rounded font-semibold text-primary-deep hover:underline ${focusRing}`}
+        >
+          View all
+        </Link>
+      </div>
       {/* divide-y draws a line between rows. */}
       <ul className="mt-4 divide-y divide-line-cool border-t border-line-cool">
         {requests.map((request) => (

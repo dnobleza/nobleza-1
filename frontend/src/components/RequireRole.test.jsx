@@ -29,6 +29,10 @@ function openAt(path) {
             </Route>
             <Route element={<RequireRole role="admin" />}>
               <Route path="/admin" element={<p>Admin page</p>} />
+              <Route
+                path="/admin/requests/:id"
+                element={<p>Admin request</p>}
+              />
             </Route>
           </Routes>
         </AuthProvider>
@@ -59,6 +63,7 @@ describe('RequireRole', () => {
     ['client', '/admin', 'Client dashboard'],
     ['admin', '/dashboard', 'Admin page'],
     ['admin', '/admin', 'Admin page'],
+    ['client', '/admin/requests/abc', 'Client dashboard'],
   ])('%s opening %s sees "%s"', async (role, path, text) => {
     loggedInAs(role);
     openAt(path);

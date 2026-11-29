@@ -8,6 +8,7 @@ import UserMenu from './UserMenu';
 function TopBar({
   nav,
   user,
+  pageTitle,
   hasUnread,
   menuOpen,
   onMenuClick,
@@ -19,7 +20,19 @@ function TopBar({
   // flatMap joins the items of every section into one list.
   const page = nav.sections
     .flatMap((section) => section.items)
-    .find((item) => item.to === pathname);
+    .find(
+      (item) =>
+        item.to === pathname ||
+        (item.matchChildren && pathname.startsWith(`${item.to}/`)),
+    );
+
+  // "Home / Dashboard". On a page below a menu item that has given us its
+  // title, the item becomes a link: "Home / My requests / Booking app".
+  const root = { label: nav.root.label, to: nav.root.to };
+  const trail =
+    pageTitle && page && page.to !== pathname
+      ? [root, { label: page.label, to: page.to }, { label: pageTitle }]
+      : [root, { label: page?.label }];
 
   return (
     <header className="flex items-center gap-3">
@@ -35,11 +48,7 @@ function TopBar({
         <Menu aria-hidden="true" className="size-5" />
       </button>
 
-      <Breadcrumb
-        rootLabel={nav.root.label}
-        rootTo={nav.root.to}
-        current={page?.label}
-      />
+      <Breadcrumb trail={trail} />
 
       <div className="ml-auto flex items-center gap-2">
         {nav.showBell && <NotificationBell hasUnread={hasUnread} />}

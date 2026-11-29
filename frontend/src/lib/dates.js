@@ -14,6 +14,14 @@ const longDate = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   year: 'numeric',
 });
+const dateTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIME_ZONE,
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
 // The "en-CA" (Canadian English) style writes a date as 2026-11-13.
 const isoDay = new Intl.DateTimeFormat('en-CA', {
   timeZone: TIME_ZONE,
@@ -34,6 +42,11 @@ export function formatShortDate(isoText) {
 // "Nov 12, 2026"
 export function formatLongDate(isoText) {
   return longDate.format(new Date(isoText));
+}
+
+// "Nov 12, 2026, 3:04 PM"
+export function formatDateTime(isoText) {
+  return dateTime.format(new Date(isoText));
 }
 
 // "today", "2 days ago", "last week", "last month"
