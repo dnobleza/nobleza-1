@@ -143,7 +143,7 @@ describe('RequestDetailPage', () => {
 
     expect(within(header).getByText('Quoted')).toBeInTheDocument();
     expect(fact('Type')).toHaveTextContent('Web app');
-    expect(fact('Budget')).toHaveTextContent('₱50k–100k (₱80,000)');
+    expect(fact('Budget')).toHaveTextContent('₱50,000 to ₱100,000 (₱80,000)');
     expect(fact('Target date')).toHaveTextContent('Dec 15, 2026');
     expect(fact('Submitted')).toHaveTextContent('Nov 12, 2026');
     expect(fact('Reference')).toHaveTextContent('3F2A9C1E');
@@ -158,7 +158,7 @@ describe('RequestDetailPage', () => {
     await findTitle();
 
     expect(fact('Target date')).toHaveTextContent('Not set');
-    expect(fact('Budget')).toHaveTextContent(/^₱50k–100k$/);
+    expect(fact('Budget')).toHaveTextContent(/^₱50,000 to ₱100,000$/);
   });
 
   it('shows the stepper with dates from the history', async () => {

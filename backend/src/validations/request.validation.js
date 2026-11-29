@@ -1,6 +1,7 @@
 const ValidationError = require('../errors/ValidationError');
 
-// Must match the CHECK constraints in the create-requests migration.
+// Must match the CHECK constraints in the database: project types come from the create-requests
+// migration, budget ranges from the budget-tiers migration.
 const PROJECT_TYPES = [
   'website',
   'web_app',
@@ -12,7 +13,16 @@ const PROJECT_TYPES = [
   'other',
   'not_sure',
 ];
-const BUDGET_RANGES = ['under_50k', '50k_100k', '100k_250k', 'above_250k', 'not_sure'];
+// "custom" = the client typed an exact amount.
+const BUDGET_RANGES = [
+  'under_10k',
+  '10k_25k',
+  '25k_50k',
+  '50k_100k',
+  'above_100k',
+  'custom',
+  'not_sure',
+];
 
 const ALLOWED_FIELDS = [
   'title',

@@ -16,7 +16,17 @@ const PROJECT_TYPES = [
   'other',
   'not_sure',
 ];
-const BUDGET_RANGES = ['under_50k', '50k_100k', '100k_250k', 'above_250k', 'not_sure'];
+const BUDGET_RANGES = [
+  'under_10k',
+  '10k_25k',
+  '25k_50k',
+  '50k_100k',
+  'above_100k',
+  'custom',
+  'not_sure',
+];
+// Values from before the budget-tiers migration.
+const OLD_BUDGET_RANGES = ['under_50k', '100k_250k', 'above_250k'];
 
 const PASSWORD = 'secret123';
 let token;
@@ -67,6 +77,13 @@ describe('POST /api/v1/requests - allowed values', () => {
 
     expect(response.status).toBe(201);
     expect(response.body.request.budgetRange).toBe(budgetRange);
+  });
+
+  it.each(OLD_BUDGET_RANGES)('rejects the old budgetRange %s', async (budgetRange) => {
+    const response = await post({ budgetRange });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
   });
 
   it.each([
