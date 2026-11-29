@@ -113,7 +113,7 @@ describe('validateCreate and validateRequestId', () => {
 
   it('accepts a complete surrogate pair (an emoji)', () => {
     const next = jest.fn();
-    const req = { body: { ...body, title: 'Website 🚀', intakeAnswers: { mood: '🚀' } } };
+    const req = { body: { ...body, title: 'Website 🚀', intakeAnswers: { business_name: '🚀' } } };
 
     validateCreate(req, {}, next);
 

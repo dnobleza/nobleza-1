@@ -109,6 +109,39 @@ async function findByIdForClient(id, clientId) {
   return row ? { ...toDetail(row), lastStep: row.last_step } : null;
 }
 
+// Same ownership rule, and "FOR UPDATE" makes other transactions wait for this row.
+// Must be called with a transaction client, otherwise the lock ends at once.
+async function findByIdForClientForUpdate(id, clientId, db) {
+  const result = await db.query(
+    `SELECT ${DETAIL_COLUMNS}
+     FROM requests r
+     WHERE r.id = $1 AND r.client_id = $2
+     FOR UPDATE`,
+    [id, clientId]
+  );
+  const row = result.rows[0];
+  return row ? toDetail(row) : null;
+}
+
+// Does not check ownership or status: lock the row with findByIdForClientForUpdate first.
+// clock_timestamp() is the time right now; now() would be when the transaction began, before any wait.
+async function updateDraft(id, { projectType, budgetRange, budgetPhp, intakeAnswers }, db = pool) {
+  await db.query(
+    `UPDATE requests
+     SET project_type = $2, budget_range = $3, budget_php = $4, intake_answers = $5,
+         updated_at = clock_timestamp()
+     WHERE id = $1`,
+    [id, projectType, budgetRange, budgetPhp, intakeAnswers]
+  );
+}
+
+async function updateStatus(id, status, db = pool) {
+  await db.query('UPDATE requests SET status = $2, updated_at = clock_timestamp() WHERE id = $1', [
+    id,
+    status,
+  ]);
+}
+
 // Oldest first. Does not check ownership: call findByIdForClient first.
 async function findHistory(requestId) {
   const result = await pool.query(
@@ -127,6 +160,9 @@ module.exports = {
   insertHistory,
   findByClient,
   findByIdForClient,
+  findByIdForClientForUpdate,
+  updateDraft,
+  updateStatus,
   findHistory,
   DETAIL_COLUMNS,
   LAST_STEP,

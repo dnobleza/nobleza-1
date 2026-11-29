@@ -73,3 +73,57 @@ describe('requestService.createRequest - transaction', () => {
     expect(pool.idleCount).toBe(pool.totalCount);
   });
 });
+
+describe('requestService.submitRequest - transaction', () => {
+  it('stays a draft when the history insert fails after the status update', async () => {
+    const draft = await requestService.createRequest(CLIENT_ID, {
+      ...input,
+      intakeAnswers: { business_name: 'Bakery' },
+      draft: true,
+    });
+    const spy = jest
+      .spyOn(requestRepository, 'insertHistory')
+      .mockRejectedValue(new Error('history insert failed'));
+
+    await expect(requestService.submitRequest(CLIENT_ID, draft.id)).rejects.toThrow(
+      'history insert failed'
+    );
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const result = await pool.query('SELECT status FROM requests WHERE id = $1', [draft.id]);
+    expect(result.rows[0].status).toBe('draft');
+    expect(await countRows()).toEqual({ requests: 1, history: 1 });
+  });
+});
+
+// Another connection changes the draft and has not committed yet. The service must wait for it
+// and then see the new status. Without "FOR UPDATE" it would read the old "draft" and carry on.
+describe('requestService - the draft row is locked', () => {
+  it.each([
+    ['submitRequest', (id) => requestService.submitRequest(CLIENT_ID, id)],
+    ['updateDraft', (id) => requestService.updateDraft(CLIENT_ID, id, { projectType: 'api' })],
+  ])('%s waits for the other change and then gets a 409', async (_name, call) => {
+    const draft = await requestService.createRequest(CLIENT_ID, {
+      ...input,
+      intakeAnswers: { business_name: 'Bakery' },
+      draft: true,
+    });
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query("UPDATE requests SET status = 'submitted' WHERE id = $1", [draft.id]);
+
+      const outcome = call(draft.id).then(
+        () => 'saved',
+        (err) => err.statusCode
+      );
+      // Give the service time to reach the row before the other change is committed.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await other.query('COMMIT');
+
+      expect(await outcome).toBe(409);
+    } finally {
+      other.release();
+    }
+  });
+});

@@ -11,5 +11,12 @@ router.use(requireAuth, requireRole('client'));
 router.post('/', requestValidation.validateCreate, requestController.create);
 router.get('/', requestValidation.validateListQuery, requestController.list);
 router.get('/:id', requestValidation.validateRequestId, requestController.getOne);
+router.patch(
+  '/:id',
+  requestValidation.validateRequestId,
+  requestValidation.validateUpdate,
+  requestController.update
+);
+router.post('/:id/submit', requestValidation.validateRequestId, requestController.submit);
 
 module.exports = router;

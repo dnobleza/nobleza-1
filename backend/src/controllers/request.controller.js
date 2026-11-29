@@ -17,4 +17,14 @@ async function getOne(req, res) {
   res.status(200).json({ request });
 }
 
-module.exports = { create, list, getOne };
+async function update(req, res) {
+  const request = await requestService.updateDraft(req.user.id, req.params.id, req.body);
+  res.status(200).json({ request });
+}
+
+async function submit(req, res) {
+  const request = await requestService.submitRequest(req.user.id, req.params.id);
+  res.status(200).json({ request });
+}
+
+module.exports = { create, list, getOne, update, submit };

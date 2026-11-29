@@ -1,5 +1,9 @@
 const requestRepository = require('../repositories/request.repository');
 const NotFoundError = require('../errors/NotFoundError');
+const ConflictError = require('../errors/ConflictError');
+const ValidationError = require('../errors/ValidationError');
+const { checkAnswers } = require('../intake/intakeScript');
+const { MIN_PROJECT_PRICE, MAX_BUDGET_AMOUNT } = require('../intake/pricing');
 const { withTransaction } = require('../config/db');
 
 // "Active" = still moving. Drafts and finished requests are left out.
@@ -50,4 +54,82 @@ async function getRequest(clientId, requestId) {
   return { ...request, history };
 }
 
-module.exports = { createRequest, listRequests, getRequest };
+// Locks the client's own draft until the transaction ends, so two calls cannot change it at once.
+async function lockDraft(clientId, requestId, db) {
+  const request = await requestRepository.findByIdForClientForUpdate(requestId, clientId, db);
+  if (!request) {
+    throw new NotFoundError('Request not found');
+  }
+  if (request.status !== 'draft') {
+    throw new ConflictError('Only a draft can be changed or submitted');
+  }
+  return request;
+}
+
+// New answers replace old ones key by key. null removes a key.
+function mergeAnswers(saved, changes = {}) {
+  const merged = { ...saved, ...changes };
+  return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null));
+}
+
+// The budget_php to save. Only "custom" may have an amount sent with it.
+function nextBudgetPhp(current, changes) {
+  const budgetRange = changes.budgetRange ?? current.budgetRange;
+  if (changes.budgetAmount !== undefined) {
+    if (budgetRange !== 'custom') {
+      throw new ValidationError('budgetAmount is only allowed when budgetRange is custom');
+    }
+    return changes.budgetAmount;
+  }
+  // Switching to a range removes the old typed amount.
+  if (changes.budgetRange !== undefined) return null;
+  return current.budgetPhp;
+}
+
+// Expects validated changes. The merged result is checked again, because rules can span two saves.
+async function updateDraft(clientId, requestId, changes) {
+  await withTransaction(async (db) => {
+    const current = await lockDraft(clientId, requestId, db);
+    const intakeAnswers = checkAnswers(mergeAnswers(current.intakeAnswers, changes.intakeAnswers));
+    await requestRepository.updateDraft(
+      requestId,
+      {
+        projectType: changes.projectType ?? current.projectType,
+        budgetRange: changes.budgetRange ?? current.budgetRange,
+        budgetPhp: nextBudgetPhp(current, changes),
+        intakeAnswers,
+      },
+      db
+    );
+  });
+  // Read after the commit, so the answer is exactly what GET would return.
+  return getRequest(clientId, requestId);
+}
+
+// project_type and budget_range need no check here: the database never allows them to be empty.
+function checkReadyToSubmit({ intakeAnswers, budgetRange, budgetPhp }) {
+  checkAnswers(intakeAnswers, { forSubmit: true });
+
+  const hasAmount =
+    budgetPhp !== null && budgetPhp >= MIN_PROJECT_PRICE && budgetPhp <= MAX_BUDGET_AMOUNT;
+  if (budgetRange === 'custom' && !hasAmount) {
+    const min = MIN_PROJECT_PRICE.toLocaleString('en-US');
+    throw new ValidationError(`A custom budget needs a budgetAmount of at least ${min}`);
+  }
+}
+
+// Status change and history row are saved together: both, or neither.
+async function submitRequest(clientId, requestId) {
+  await withTransaction(async (db) => {
+    const current = await lockDraft(clientId, requestId, db);
+    checkReadyToSubmit(current);
+    await requestRepository.updateStatus(requestId, 'submitted', db);
+    await requestRepository.insertHistory(
+      { requestId, fromStatus: 'draft', toStatus: 'submitted', note: null, createdBy: clientId },
+      db
+    );
+  });
+  return getRequest(clientId, requestId);
+}
+
+module.exports = { createRequest, listRequests, getRequest, updateDraft, submitRequest };
