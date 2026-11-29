@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatLongDate, formatRelative, formatShortDate } from './dates';
+import {
+  formatDateTime,
+  formatLongDate,
+  formatRelative,
+  formatShortDate,
+} from './dates';
 
 // Pretend this computer is in UTC. Without this, the tests would pass by
 // accident on a computer that is already set to Manila time.
@@ -15,6 +20,13 @@ describe('dates (Asia/Manila)', () => {
   it('shows the Manila calendar day', () => {
     expect(formatShortDate(AFTER_MANILA_MIDNIGHT)).toBe('Nov 13');
     expect(formatLongDate(AFTER_MANILA_MIDNIGHT)).toBe('Nov 13, 2026');
+  });
+
+  it('shows the Manila date and time', () => {
+    // \s also matches the narrow space some systems put before "AM".
+    expect(formatDateTime(AFTER_MANILA_MIDNIGHT)).toMatch(
+      /^Nov 13, 2026, 1:00\sAM$/,
+    );
   });
 
   it('counts relative days by the Manila calendar', () => {

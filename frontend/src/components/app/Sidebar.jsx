@@ -115,11 +115,12 @@ function Sidebar({
                 return (
                   <li key={item.to}>
                     <SidebarTooltip label={item.label} show={collapsed}>
-                      {/* "end" = active only on this exact address. NavLink
-                          also sets aria-current="page" by itself. */}
+                      {/* "end" = active only on this exact address. Items with
+                          matchChildren are also active on the pages below
+                          them. NavLink sets aria-current="page" by itself. */}
                       <NavLink
                         to={item.to}
-                        end
+                        end={!item.matchChildren}
                         onClick={onNavigate}
                         aria-label={iconName(item.label)}
                         className={({ isActive }) =>

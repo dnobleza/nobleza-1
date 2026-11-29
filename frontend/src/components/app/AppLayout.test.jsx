@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../context/useAuth';
 import AppLayout from './AppLayout';
-import { clientNav } from './navConfig';
+import { adminNav, clientNav } from './navConfig';
 
 const KEY = 'codehaus_sidebar_collapsed';
 
@@ -197,5 +197,61 @@ describe('mobile drawer (unchanged)', () => {
     );
     expect(hamburger).toHaveAttribute('aria-expanded', 'false');
     expect(hamburger).toHaveFocus();
+  });
+});
+
+describe('admin shell', () => {
+  function renderAdmin(path) {
+    const auth = { user: { name: 'Dan Nobleza' }, logout: vi.fn() };
+    render(
+      <AuthContext.Provider value={auth}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<AppLayout nav={adminNav} />}>
+              <Route path="/admin" element={<p>Overview content</p>} />
+              <Route path="/admin/requests" element={<p>List content</p>} />
+              <Route path="/admin/requests/:id" element={<p>One request</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+    return within(document.getElementById('app-sidebar'));
+  }
+
+  const breadcrumb = () =>
+    screen.getByRole('navigation', { name: 'Breadcrumb' });
+
+  it.each(['/admin/requests', '/admin/requests/abc'])(
+    'marks only Requests as current on %s',
+    (path) => {
+      const sidebar = renderAdmin(path);
+
+      expect(sidebar.getByRole('link', { name: 'Requests' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(
+        sidebar.getByRole('link', { name: 'Overview' }),
+      ).not.toHaveAttribute('aria-current');
+      expect(within(breadcrumb()).getByText('Requests')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    },
+  );
+
+  it('has the Admin pill and nothing meant for clients', () => {
+    const sidebar = renderAdmin('/admin');
+
+    expect(
+      screen.getByRole('button', { name: /Dan Nobleza\s*Admin/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Start a project' }),
+    ).not.toBeInTheDocument();
+    expect(sidebar.queryByText('Need help?')).not.toBeInTheDocument();
+    expect(sidebar.queryByText('Clients')).not.toBeInTheDocument();
+    expect(sidebar.queryByText('Activity')).not.toBeInTheDocument();
   });
 });

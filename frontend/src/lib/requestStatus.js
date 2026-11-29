@@ -32,6 +32,14 @@ export const PROJECT_TYPE_LABELS = {
   not_sure: 'Not sure yet',
 };
 
+export const BUDGET_LABELS = {
+  under_50k: 'Under ₱50k',
+  '50k_100k': '₱50k–100k',
+  '100k_250k': '₱100k–250k',
+  above_250k: 'Above ₱250k',
+  not_sure: 'Not sure yet',
+};
+
 // 'submitted' -> 1 ... 'completed' -> 5. Anything else -> 0.
 // indexOf returns -1 when the value is not in the list, and -1 + 1 = 0.
 export function getStepNumber(status) {

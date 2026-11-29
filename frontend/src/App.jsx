@@ -4,6 +4,8 @@ import RequireRole from './components/RequireRole';
 import AppLayout from './components/app/AppLayout';
 import { adminNav, clientNav } from './components/app/navConfig';
 import AdminPage from './pages/AdminPage';
+import AdminRequestPage from './pages/AdminRequestPage';
+import AdminRequestsPage from './pages/AdminRequestsPage';
 import DashboardPage from './pages/DashboardPage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
@@ -41,6 +43,9 @@ function App() {
       <Route element={<RequireRole role="admin" />}>
         <Route element={<AppLayout nav={adminNav} />}>
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/requests" element={<AdminRequestsPage />} />
+          {/* ":id" matches any text there; the page reads it. */}
+          <Route path="/admin/requests/:id" element={<AdminRequestPage />} />
         </Route>
       </Route>
     </Routes>

@@ -1,4 +1,4 @@
-import { Globe, LayoutDashboard, LayoutGrid } from 'lucide-react';
+import { Globe, Inbox, LayoutDashboard, LayoutGrid } from 'lucide-react';
 
 // What the sidebar and top bar show for each role. Only list pages that exist.
 export const clientNav = {
@@ -24,7 +24,16 @@ export const adminNav = {
   sections: [
     {
       label: 'Admin',
-      items: [{ to: '/admin', label: 'Overview', icon: LayoutGrid }],
+      items: [
+        { to: '/admin', label: 'Overview', icon: LayoutGrid },
+        // matchChildren: also "current" on pages below it, like one request.
+        {
+          to: '/admin/requests',
+          label: 'Requests',
+          icon: Inbox,
+          matchChildren: true,
+        },
+      ],
     },
     {
       label: 'Site',

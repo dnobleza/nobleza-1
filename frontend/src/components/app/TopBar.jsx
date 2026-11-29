@@ -19,7 +19,11 @@ function TopBar({
   // flatMap joins the items of every section into one list.
   const page = nav.sections
     .flatMap((section) => section.items)
-    .find((item) => item.to === pathname);
+    .find(
+      (item) =>
+        item.to === pathname ||
+        (item.matchChildren && pathname.startsWith(`${item.to}/`)),
+    );
 
   return (
     <header className="flex items-center gap-3">
