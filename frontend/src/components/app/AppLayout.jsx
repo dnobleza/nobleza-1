@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/useAuth';
-import { sampleHasUnread } from '../../data/dashboardSample';
 import {
   readSidebarCollapsed,
   saveSidebarCollapsed,
@@ -107,10 +106,11 @@ function AppLayout({ nav }) {
 
       {/* min-w-0 lets this column shrink instead of causing sideways scroll. */}
       <div className="mx-auto w-full max-w-[1180px] min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        {/* No unread dot yet: the backend does not track what was read. */}
         <TopBar
           nav={nav}
           user={user}
-          hasUnread={sampleHasUnread}
+          hasUnread={false}
           menuOpen={menuOpen}
           onMenuClick={openMenu}
           menuButtonRef={menuButtonRef}
