@@ -1,28 +1,14 @@
 const ValidationError = require('../errors/ValidationError');
-
-// Must match the CHECK constraints in the database: project types come from the create-requests
-// migration, budget ranges from the budget-tiers migration.
-const PROJECT_TYPES = [
-  'website',
-  'web_app',
-  'mobile_app',
-  'automation',
-  'ui_ux',
-  'maintenance',
-  'api',
-  'other',
-  'not_sure',
-];
-// "custom" = the client typed an exact amount.
-const BUDGET_RANGES = [
-  'under_10k',
-  '10k_25k',
-  '25k_50k',
-  '50k_100k',
-  'above_100k',
-  'custom',
-  'not_sure',
-];
+const {
+  PROJECT_TYPES,
+  BUDGET_RANGES,
+  QUESTIONS,
+  checkAnswerValue,
+  checkAnswersObject,
+  checkAnswers,
+} = require('../intake/intakeScript');
+const { MIN_PROJECT_PRICE, MAX_BUDGET_AMOUNT } = require('../intake/pricing');
+const { isPlainObject, rejectText, NULL_CHAR, UNPAIRED_SURROGATE } = require('../utils/text');
 
 const ALLOWED_FIELDS = [
   'title',
@@ -35,20 +21,15 @@ const ALLOWED_FIELDS = [
   'intakeAnswers',
   'draft',
 ];
+const UPDATE_FIELDS = ['projectType', 'budgetRange', 'budgetAmount', 'intakeAnswers'];
 
 const MAX_BUDGET_PHP = 2147483647; // largest number an "integer" column can hold
 const MAX_LINKS = 5;
-const MAX_INTAKE_BYTES = 10 * 1024;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-// A "plain object" is { ... }: not null and not an array.
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 // Optional fields may be left out or sent as null.
 function isMissing(value) {
@@ -123,15 +104,10 @@ function readReferenceLinks(value) {
   return value;
 }
 
+// Only keys and values from the intake script are accepted.
 function readIntakeAnswers(value) {
   if (isMissing(value)) return {};
-  if (!isPlainObject(value)) {
-    throw new ValidationError('intakeAnswers must be an object');
-  }
-  if (Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_INTAKE_BYTES) {
-    throw new ValidationError('intakeAnswers must be at most 10 KB');
-  }
-  return value;
+  return checkAnswers(value);
 }
 
 function readDraft(value) {
@@ -142,26 +118,10 @@ function readDraft(value) {
   return value;
 }
 
-// Two kinds of text we refuse. Postgres cannot store the null character, and an "unpaired surrogate"
-// (half of a two-part character) is broken text: in intakeAnswers it makes the database fail.
-// With the "u" flag, \p{Surrogate} matches only a half that has no partner.
-const NULL_CHAR = /\u0000/;
-const UNPAIRED_SURROGATE = /\p{Surrogate}/u;
-
-// True if any text inside value matches the pattern. Looks inside lists and objects (keys and values).
-function containsText(value, pattern) {
-  if (typeof value === 'string') return pattern.test(value);
-  if (typeof value !== 'object' || value === null) return false;
-  return Object.entries(value).some(
-    ([key, item]) => containsText(key, pattern) || containsText(item, pattern)
-  );
-}
-
-// Throws a 400 naming the first field that contains such text.
-function rejectText(fields, pattern, description) {
-  const badField = Object.keys(fields).find((field) => containsText(fields[field], pattern));
-  if (badField !== undefined) {
-    throw new ValidationError(`${badField} must not contain ${description}`);
+function rejectUnknownFields(body, allowed) {
+  const unknown = Object.keys(body).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) {
+    throw new ValidationError(`Unknown field: ${unknown}`);
   }
 }
 
@@ -172,10 +132,7 @@ function validateCreate(req, res, next) {
     throw new ValidationError('Body must be a JSON object');
   }
 
-  const unknown = Object.keys(body).find((key) => !ALLOWED_FIELDS.includes(key));
-  if (unknown !== undefined) {
-    throw new ValidationError(`Unknown field: ${unknown}`);
-  }
+  rejectUnknownFields(body, ALLOWED_FIELDS);
 
   const cleaned = {
     title: readText(body.title, 'title', 3, 120),
@@ -194,6 +151,65 @@ function validateCreate(req, res, next) {
   rejectText(cleaned, UNPAIRED_SURROGATE, 'unpaired surrogates');
 
   req.body = cleaned;
+  next();
+}
+
+// A whole number of pesos. Number.isInteger is false for text, decimals, NaN and Infinity.
+function readBudgetAmount(value) {
+  if (!Number.isInteger(value) || value < MIN_PROJECT_PRICE || value > MAX_BUDGET_AMOUNT) {
+    const min = MIN_PROJECT_PRICE.toLocaleString('en-US');
+    const max = MAX_BUDGET_AMOUNT.toLocaleString('en-US');
+    throw new ValidationError(`budgetAmount must be a whole number from ${min} to ${max}`);
+  }
+  return value;
+}
+
+// For PATCH: each answer is either null ("remove it") or a value the script allows.
+function readAnswerChanges(value) {
+  checkAnswersObject(value);
+  const changes = {};
+  for (const [key, answer] of Object.entries(value)) {
+    if (answer !== null) {
+      changes[key] = checkAnswerValue(key, answer);
+    } else if (Object.hasOwn(QUESTIONS, key)) {
+      changes[key] = null;
+    } else {
+      throw new ValidationError(`Unknown intake answer: ${key}`);
+    }
+  }
+  return changes;
+}
+
+// PATCH body: any of the update fields, at least one. req.body keeps only the fields that were sent.
+function validateUpdate(req, res, next) {
+  const body = req.body ?? {};
+  if (!isPlainObject(body)) {
+    throw new ValidationError('Body must be a JSON object');
+  }
+  rejectUnknownFields(body, UPDATE_FIELDS);
+  if (Object.keys(body).length === 0) {
+    throw new ValidationError(`Send at least one of: ${UPDATE_FIELDS.join(', ')}`);
+  }
+
+  const changes = {};
+  if (body.projectType !== undefined) {
+    changes.projectType = readChoice(body.projectType, 'projectType', PROJECT_TYPES);
+  }
+  if (body.budgetRange !== undefined) {
+    changes.budgetRange = readChoice(body.budgetRange, 'budgetRange', BUDGET_RANGES);
+  }
+  if (body.budgetAmount !== undefined) {
+    changes.budgetAmount = readBudgetAmount(body.budgetAmount);
+  }
+  // Choosing "custom" means typing the amount in the same step.
+  if (changes.budgetRange === 'custom' && changes.budgetAmount === undefined) {
+    throw new ValidationError('budgetAmount is required when budgetRange is custom');
+  }
+  if (body.intakeAnswers !== undefined) {
+    changes.intakeAnswers = readAnswerChanges(body.intakeAnswers);
+  }
+
+  req.body = changes;
   next();
 }
 
@@ -228,13 +244,9 @@ function validateRequestId(req, res, next) {
   next();
 }
 
-// isPlainObject, rejectText and the two patterns are shared with adminRequest.validation.js.
 module.exports = {
   validateCreate,
+  validateUpdate,
   validateListQuery,
   validateRequestId,
-  isPlainObject,
-  rejectText,
-  NULL_CHAR,
-  UNPAIRED_SURROGATE,
 };

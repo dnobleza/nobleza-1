@@ -1,6 +1,6 @@
 # Backend Design — Project Requests (Client + Admin Dashboards)
 
-Status: client create, list, detail and dashboard summary, and admin list, detail, status change and notes are **built** (2026-11-29). Everything else is marked **planned**.
+Status: client create, list, detail and dashboard summary, admin list, detail, status change and notes, and the guided intake endpoints (script, save draft, submit) are **built** (2026-11-29). Everything else is marked **planned**.
 Pairs with `dashboard-design.md` (same folder) (the UI).
 Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folders, Postgres with node-pg-migrate, UUID ids, errors as `{ error }`, JWT with `sub` = user id and `role`.
 
@@ -17,17 +17,17 @@ Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folde
 | `project_type` | text, not null + CHECK | `website`, `web_app`, `mobile_app`, `automation`, `ui_ux`, `maintenance`, `api`, `other`, `not_sure` |
 | `description` | text, not null | 5–5,000 chars, trimmed |
 | `budget_range` | text, not null + CHECK | `under_10k`, `10k_25k`, `25k_50k`, `50k_100k`, `above_100k`, `custom` (client typed an exact amount), `not_sure` (PHP). Changed by the `budget-tiers` migration: old `under_50k` rows became `not_sure`, `100k_250k` and `above_250k` became `above_100k` |
-| `budget_php` | integer, nullable | 0 to 2,147,483,647 |
+| `budget_php` | integer, nullable | On `POST`: 0 to 2,147,483,647. On `PATCH` (as `budgetAmount`): see §3 "Budget amount" |
 | `target_deadline` | date, nullable | today or later (Asia/Manila) on create |
 | `reference_links` | text[], not null, default `{}` | at most 5, `http` or `https` only |
-| `intake_answers` | jsonb, not null, default `{}` | an object, at most 10 KB |
+| `intake_answers` | jsonb, not null, default `{}` | flat object, only keys from the intake script (§3), at most 10 KB |
 | `status` | text, not null, default `submitted` + CHECK | see §2 |
 | `admin_notes` | text, nullable | **admin only — never returned to clients** |
 | `created_at` / `updated_at` | timestamptz, not null, default `now()` | |
 
 Indexes: `(client_id, updated_at DESC)` for client lists; `(status, updated_at)` for admin queues.
 
-Allowed values are repeated in the CHECK constraints (migration) and in `validations/request.validation.js`. Changing a list needs a new migration and a validation change.
+Allowed values are repeated in the CHECK constraints (migration) and in `intake/intakeScript.js`. Changing a list needs a new migration and a script change.
 
 ### Deleting users
 - `client_id` cascades today **only because no feature deletes users**: deleting a user row removes their requests and history.
@@ -53,7 +53,7 @@ Index: `(request_id, created_at)`. A history row is written on create (`null →
 
 Statuses: `draft`, `submitted`, `in_review`, `quoted`, `in_progress`, `completed`, `cancelled`, `declined`.
 
-- A request starts as `submitted`, or as `draft` when created with `draft: true`. Submitting or editing a draft is **planned**.
+- A request starts as `submitted`, or as `draft` when created with `draft: true`. Editing and submitting a draft are **built** (client only; submit writes one history row `draft → submitted`).
 - Admin status changes are **built**. Client cancel is **planned**.
 
 | From | Client may move to (**planned**) | Admin may move to (**built**) |
@@ -85,6 +85,7 @@ Body: `{ title, projectType, description, budgetRange, budgetPhp?, targetDeadlin
 - Any other field → `400 Unknown field: <name>`.
 - Text containing a null character or an unpaired surrogate → 400.
 - `targetDeadline` is `YYYY-MM-DD`.
+- `intakeAnswers` is checked against the intake script: an unknown key or value → 400.
 
 `request`: `{ id, title, projectType, description, budgetRange, budgetPhp, targetDeadline, referenceLinks, intakeAnswers, status, createdAt, updatedAt }`
 
@@ -113,10 +114,46 @@ Each item: `{ id, title, projectType, budgetRange, budgetPhp, targetDeadline, st
 - No query parameters: any one → `400 Unknown query parameter: <name>`.
 - `admin_notes` and `created_by` are never selected.
 
+#### `GET /intake/script` → `200 { script, pricing }`
+- Client only. Fixed data, no database.
+- `script.steps`: `[{ id, questions }]`. A question has `id`, `type` (`single`, `multi`, `text`, `urls`) and its rules (`options`, `maxLength`, `maxItems`, `fields`, `requires`, `requiredAtSubmit`).
+- `script.requestFields`: options for `projectType` and `budgetRange`, and `budgetAmount: { min, max, onlyWith }`.
+- `pricing`: `{ minProjectPrice, starterPackage: { price, includes, excludes, clientSupplies } }`.
+
+#### Intake script — `src/intake/intakeScript.js`
+The single source of truth for questions, allowed values and limits; it also holds the project type and budget range lists. To change a question, change this file and `tests/intakeScript.test.js`.
+- Answers are saved **flat** (`{ "page_count": "4_6" }`); steps only group questions for the chat.
+- Text is trimmed, 1 to its max length, stored as plain text. Null characters and unpaired surrogates → 400.
+- `multi`: no repeats, not empty, `not_sure` only on its own.
+- `login_who`, `login_roles`: only when `features` includes `login`.
+- `references`: at most 3 of `{ url, likes, mode }`, all three required. `url` is `http://` or `https://`, at most 300 chars. **The server never fetches it.**
+- Required to submit: `business_name`.
+
+#### Pricing — `src/intake/pricing.js`
+`MIN_PROJECT_PRICE = 5000` (PHP), `MAX_BUDGET_AMOUNT = 100000000` and `STARTER_PACKAGE`. The server owns the numbers. There is no estimator, add-on price or payment plan.
+
+#### `PATCH /requests/:id` → `200 { request }` (same shape as `GET /requests/:id`)
+Body, at least one of: `{ projectType?, budgetRange?, budgetAmount?, intakeAnswers? }`. Any other field → 400.
+- Drafts only, otherwise 409. Someone else's or missing → 404.
+- `intakeAnswers` is merged into the saved answers key by key; `null` removes a key. The merged result is checked, so removing `login` from `features` needs `login_who: null` and `login_roles: null` in the same call.
+- The row is locked (`SELECT ... FOR UPDATE`) inside one transaction.
+- `title` and `description` cannot be changed here.
+
+##### Budget amount
+- `budgetAmount`: whole number from 5,000 to 100,000,000, saved in `budget_php` and returned as `budgetPhp`.
+- Only allowed when the range is `custom`. Sending `budgetRange: "custom"` requires it in the same call.
+- Changing `budgetRange` to anything else clears `budget_php`.
+
+#### `POST /requests/:id/submit` → `200 { request }`
+- Drafts only; a repeat → 409. Someone else's or missing → 404.
+- Needs `business_name`; a `custom` budget needs an amount from 5,000 to 100,000,000. (`projectType` and `budgetRange` can never be empty.)
+- Status change and history row in one transaction, with the row locked.
+
 ### Client (planned)
 | Method | Path | Notes |
 |---|---|---|
 | PATCH | `/requests/:id/cancel` | Own request, only from `submitted` / `in_review`, else 409. |
+| GET | `/requests?status=draft` | Explicit draft list. Waits for `fix/client-list-hide-drafts`. |
 
 ### Admin (built) — `requireRole('admin')`, so a client gets 403
 
@@ -168,6 +205,11 @@ Text containing a null character or an unpaired surrogate (`note`, `adminNotes`,
 backend/src/
 ├── config/db.js                  pool, query(), withTransaction()
 ├── db/migrations/                1795855247441_create-requests.js (both tables)
+├── intake/intakeScript.js          questions, allowed values, answer checks
+├── intake/pricing.js               price floor and starter package
+├── controllers/intake.controller.js
+├── routes/intake.routes.js         mounted at /intake in routes/index.js
+├── utils/text.js                   shared text checks
 ├── errors/                          ForbiddenError, ConflictError, NotFoundError, ValidationError
 ├── utils/requestTransitions.js      statuses and the admin transition table
 ├── middlewares/auth.middleware.js   requireAuth, requireRole
@@ -223,7 +265,10 @@ Built:
 - `requests.test.js`: create, validation, list, `lastStep`, detail, ownership, roles, no `admin_notes`.
 - `requests.enums.test.js`: every project type and budget range accepted; unknown rejected.
 - `request.validation.test.js`: limit, cleaned body, refused text, UUID (no database).
-- `request.service.test.js`: a failed history insert saves nothing; the connection is released.
+- `request.service.test.js`: a failed history insert saves nothing (create and submit); the connection is released; update and submit wait for a locked row.
+- `intakeScript.test.js`: every key and value, limits, multi and login rules, reference urls (no database).
+- `intake.test.js`: script endpoint roles, request fields, starter package.
+- `requests.intake.test.js`: draft save and submit, merge, ownership, 409, budget amount, no `admin_notes`.
 - `auth.middleware.test.js`, `auth.login.test.js`: role in the token and `requireRole`.
 - `dashboard.test.js`: 401 / 403, unknown query parameter, counts, drafts, ownership, empty account, latest 5 with order and tie-break, no `admin_notes` or `created_by`.
 
@@ -238,9 +283,10 @@ Built:
 1. **Done:** schema, `requireRole`, client create, list, detail.
 2. **Done:** admin list, detail, status change, notes.
 3. **Done:** client dashboard summary.
-4. Client cancel.
-5. Admin dashboard summary and admin activity.
-6. Frontend (see `dashboard-design.md` §9).
+4. **Done:** guided intake backend (script, save draft, submit).
+5. Client cancel.
+6. Admin dashboard summary and admin activity.
+7. Frontend (see `dashboard-design.md` §9).
 
 ## 8. Open decisions
 

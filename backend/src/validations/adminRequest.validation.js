@@ -1,11 +1,6 @@
 const ValidationError = require('../errors/ValidationError');
 const { STATUSES } = require('../utils/requestTransitions');
-const {
-  isPlainObject,
-  rejectText,
-  NULL_CHAR,
-  UNPAIRED_SURROGATE,
-} = require('./request.validation');
+const { isPlainObject, rejectText, NULL_CHAR, UNPAIRED_SURROGATE } = require('../utils/text');
 
 // Admins never see drafts, so "draft" cannot be filtered for.
 const LIST_STATUSES = STATUSES.filter((status) => status !== 'draft');

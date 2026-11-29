@@ -108,7 +108,7 @@ describe('POST /api/v1/requests - success', () => {
       budgetPhp: 80000,
       targetDeadline: manilaDate(30),
       referenceLinks: ['https://example.com', 'http://example.org/page'],
-      intakeAnswers: { pages: 5, hasBranding: true },
+      intakeAnswers: { page_count: '4_6', has_branding: 'yes' },
     });
 
     const response = await post(clientA, body);
