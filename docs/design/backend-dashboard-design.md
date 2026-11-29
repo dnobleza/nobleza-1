@@ -1,6 +1,6 @@
 # Backend Design — Project Requests (Client + Admin Dashboards)
 
-Status: client create, list and detail, and admin list, detail, status change and notes are **built** (2026-11-28). Everything else is marked **planned**.
+Status: client create, list, detail and dashboard summary, and admin list, detail, status change and notes are **built** (2026-11-29). Everything else is marked **planned**.
 Pairs with `dashboard-design.md` (same folder) (the UI).
 Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folders, Postgres with node-pg-migrate, UUID ids, errors as `{ error }`, JWT with `sub` = user id and `role`.
 
@@ -100,11 +100,23 @@ Each item: `{ id, title, projectType, budgetRange, budgetPhp, targetDeadline, st
 - The create fields plus `lastStep` and `history` (oldest first): `{ id, fromStatus, toStatus, note, createdAt }`.
 - Someone else's or missing → `404 Request not found`. Not a UUID → 400.
 
+#### `GET /dashboard/summary` → `200 { counts, recentUpdates }`
+- Only the caller's data (`client_id` from the token, in the SQL).
+- `counts`: `{ active, inReview, completed, total }`.
+  - `active`: `submitted`, `in_review`, `quoted`, `in_progress`.
+  - `inReview`: `in_review`. `completed`: `completed`.
+  - `total`: every request except drafts (so `cancelled` and `declined` count).
+- The four counts come from one query using `count(*) FILTER (WHERE ...)`.
+- `recentUpdates`: the latest 5 history rows across the caller's requests, newest first (`created_at DESC, id DESC`). Each item: `{ id, requestId, requestTitle, toStatus, note, createdAt }`.
+- Draft requests are never counted or listed. History rows with `to_status = 'draft'` are left out too.
+- A client with no requests gets zeros and `[]`.
+- No query parameters: any one → `400 Unknown query parameter: <name>`.
+- `admin_notes` and `created_by` are never selected.
+
 ### Client (planned)
 | Method | Path | Notes |
 |---|---|---|
 | PATCH | `/requests/:id/cancel` | Own request, only from `submitted` / `in_review`, else 409. |
-| GET | `/dashboard/summary` | `{ counts, active, total, recentUpdates }` |
 
 ### Admin (built) — `requireRole('admin')`, so a client gets 403
 
@@ -169,8 +181,16 @@ backend/src/
 ├── repositories/adminRequest.repository.js   admin SQL; the only code that touches admin_notes
 ├── services/adminRequest.service.js
 ├── controllers/adminRequest.controller.js
-└── routes/adminRequest.routes.js    mounted at /admin/requests in routes/index.js
+├── routes/adminRequest.routes.js    mounted at /admin/requests in routes/index.js
+│   client dashboard:
+├── validations/dashboard.validation.js
+├── repositories/dashboard.repository.js      read-only report queries
+├── services/dashboard.service.js
+├── controllers/dashboard.controller.js
+└── routes/dashboard.routes.js        mounted at /dashboard in routes/index.js
 ```
+
+**Exception to "each feature owns its tables":** `dashboard.repository.js` reads `requests` and `request_status_history` directly, as `adminRequest.repository.js` already does. It is a read-only report and must stay that way: writes to these tables belong to the request repositories.
 
 ### `requireAuth` and `requireRole(role)`
 - `requireAuth` sets `req.user = { id, role }` from the token.
@@ -205,6 +225,7 @@ Built:
 - `request.validation.test.js`: limit, cleaned body, refused text, UUID (no database).
 - `request.service.test.js`: a failed history insert saves nothing; the connection is released.
 - `auth.middleware.test.js`, `auth.login.test.js`: role in the token and `requireRole`.
+- `dashboard.test.js`: 401 / 403, unknown query parameter, counts, drafts, ownership, empty account, latest 5 with order and tie-break, no `admin_notes` or `created_by`.
 
 - `requestTransitions.test.js`: every pair of statuses, allowed or blocked (no database).
 - `adminRequest.validation.test.js`: list query, status body, notes body (no database).
@@ -216,9 +237,10 @@ Built:
 
 1. **Done:** schema, `requireRole`, client create, list, detail.
 2. **Done:** admin list, detail, status change, notes.
-3. Client cancel.
-4. Dashboard summaries and admin activity.
-5. Frontend (see `dashboard-design.md` §9).
+3. **Done:** client dashboard summary.
+4. Client cancel.
+5. Admin dashboard summary and admin activity.
+6. Frontend (see `dashboard-design.md` §9).
 
 ## 8. Open decisions
 
