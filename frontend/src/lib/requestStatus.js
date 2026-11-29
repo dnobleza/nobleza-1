@@ -33,14 +33,16 @@ export const PROJECT_TYPE_LABELS = {
 };
 
 export const BUDGET_LABELS = {
-  under_50k: 'Under ₱50k',
-  '50k_100k': '₱50k–100k',
-  '100k_250k': '₱100k–250k',
-  above_250k: 'Above ₱250k',
+  under_10k: 'Under ₱10,000',
+  '10k_25k': '₱10,000 to ₱25,000',
+  '25k_50k': '₱25,000 to ₱50,000',
+  '50k_100k': '₱50,000 to ₱100,000',
+  above_100k: 'Above ₱100,000',
+  custom: 'Custom amount',
   not_sure: 'Not sure yet',
 };
 
-// "₱50k–100k", plus the exact amount when the client typed one.
+// "₱50,000 to ₱100,000", plus the exact amount when the client typed one.
 export function formatBudget(budgetRange, budgetPhp) {
   const label = BUDGET_LABELS[budgetRange];
   // "== null" is true for both null and undefined.

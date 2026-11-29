@@ -127,7 +127,7 @@ describe('AdminRequestsPage', () => {
       'MS',
       'Maria Santos',
       'Web app',
-      '₱50k–100k',
+      '₱50,000 to ₱100,000',
       'In review',
     ]) {
       expect(row).toHaveTextContent(text);

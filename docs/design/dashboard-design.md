@@ -151,7 +151,7 @@ All client endpoints return only the logged-in client's data (`WHERE client_id =
 ## 7. Open decisions (confirm before building the backend)
 
 1. Project types: website, web app, mobile app, automation, UI/UX, maintenance, other?
-2. Budget ranges (PHP): below ₱50k, ₱50k–100k, ₱100k–250k, above ₱250k, not sure?
+2. Budget ranges (PHP), decided: Under ₱10,000 (`under_10k`), ₱10,000 to ₱25,000 (`10k_25k`), ₱25,000 to ₱50,000 (`25k_50k`), ₱50,000 to ₱100,000 (`50k_100k`), Above ₱100,000 (`above_100k`), Custom amount (`custom`), Not sure yet (`not_sure`).
 3. Quotes: by email for now ("Quoted" is only a status label), or in-portal accept/decline later?
 
 ## 8. Admin dashboard (`/admin`) — Dan only

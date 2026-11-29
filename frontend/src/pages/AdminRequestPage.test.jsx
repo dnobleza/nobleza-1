@@ -158,7 +158,7 @@ describe('AdminRequestPage', () => {
     for (const text of [
       'Maria Santos',
       'Web app',
-      '₱50k–100k',
+      '₱50,000 to ₱100,000',
       '₱80,000',
       'Dec 20, 2026',
       'Nov 13, 2026',

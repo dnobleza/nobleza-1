@@ -16,7 +16,7 @@ Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folde
 | `title` | text, not null | 3–120 chars, trimmed |
 | `project_type` | text, not null + CHECK | `website`, `web_app`, `mobile_app`, `automation`, `ui_ux`, `maintenance`, `api`, `other`, `not_sure` |
 | `description` | text, not null | 5–5,000 chars, trimmed |
-| `budget_range` | text, not null + CHECK | `under_50k`, `50k_100k`, `100k_250k`, `above_250k`, `not_sure` (PHP) |
+| `budget_range` | text, not null + CHECK | `under_10k`, `10k_25k`, `25k_50k`, `50k_100k`, `above_100k`, `custom` (client typed an exact amount), `not_sure` (PHP). Changed by the `budget-tiers` migration: old `under_50k` rows became `not_sure`, `100k_250k` and `above_250k` became `above_100k` |
 | `budget_php` | integer, nullable | 0 to 2,147,483,647 |
 | `target_deadline` | date, nullable | today or later (Asia/Manila) on create |
 | `reference_links` | text[], not null, default `{}` | at most 5, `http` or `https` only |
@@ -249,5 +249,4 @@ None for the built endpoints.
 ## 9. Follow-ups
 
 - **Auth validation accepts the null character and unpaired surrogates** in text fields. A null character cannot be stored by Postgres, so it should be a 400. Request validation already rejects both; fix `validations/auth.validation.js` in its own branch.
-- **Frontend** (when it is connected to these endpoints): add labels for `api` and `not_sure`; `data/dashboardSample.js` uses `targetDate` (now `targetDeadline`), `below_50k` (now `under_50k`) and `page` / `total` on the client list (not returned).
 - **`dashboard-design.md` §8** asks for new requests with `limit=5`. The admin list uses `pageSize=5` (`limit` is a 400).
