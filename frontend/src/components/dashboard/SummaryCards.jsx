@@ -28,7 +28,7 @@ function SummaryCard({ icon: Icon, tone, value, label }) {
   );
 }
 
-function SummaryCards({ summary }) {
+function SummaryCards({ counts }) {
   return (
     <ul
       aria-label="Project summary"
@@ -37,25 +37,25 @@ function SummaryCards({ summary }) {
       <SummaryCard
         icon={Zap}
         tone="blue"
-        value={summary.active}
+        value={counts.active}
         label="Active projects"
       />
       <SummaryCard
         icon={Search}
         tone="amber"
-        value={summary.counts.in_review}
+        value={counts.inReview}
         label="In review"
       />
       <SummaryCard
         icon={Check}
         tone="green"
-        value={summary.counts.completed}
+        value={counts.completed}
         label="Completed"
       />
       <SummaryCard
         icon={Inbox}
         tone="gray"
-        value={summary.total}
+        value={counts.total}
         label="Total requests"
       />
     </ul>

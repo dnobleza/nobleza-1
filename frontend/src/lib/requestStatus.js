@@ -27,7 +27,9 @@ export const PROJECT_TYPE_LABELS = {
   automation: 'Automation',
   ui_ux: 'UI/UX design',
   maintenance: 'Maintenance',
+  api: 'API',
   other: 'Other',
+  not_sure: 'Not sure yet',
 };
 
 // 'submitted' -> 1 ... 'completed' -> 5. Anything else -> 0.

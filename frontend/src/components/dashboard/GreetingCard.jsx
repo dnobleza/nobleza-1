@@ -1,8 +1,8 @@
 import mascot from '../../assets/mascot/pilandok-welcome.webp';
 import { appCardClasses } from '../app/cardStyles';
 
-// The only mascot on the dashboard.
-function GreetingCard({ firstName }) {
+// The only mascot on the dashboard (hidden when the empty card shows its own).
+function GreetingCard({ firstName, showMascot = true }) {
   return (
     <section
       className={`${appCardClasses} flex items-center justify-between gap-4 overflow-hidden pl-6 sm:pl-8`}
@@ -16,11 +16,13 @@ function GreetingCard({ firstName }) {
         </p>
       </div>
       {/* alt="" = decoration, so screen readers skip it. */}
-      <img
-        src={mascot}
-        alt=""
-        className="mr-4 h-28 w-auto shrink-0 self-end sm:mr-8 sm:h-36"
-      />
+      {showMascot && (
+        <img
+          src={mascot}
+          alt=""
+          className="mr-4 h-28 w-auto shrink-0 self-end sm:mr-8 sm:h-36"
+        />
+      )}
     </section>
   );
 }
