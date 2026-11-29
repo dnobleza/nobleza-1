@@ -9,7 +9,9 @@ import AdminRequestsPage from './pages/AdminRequestsPage';
 import DashboardPage from './pages/DashboardPage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
+import MyRequestsPage from './pages/MyRequestsPage';
 import RegisterPage from './pages/RegisterPage';
+import RequestDetailPage from './pages/RequestDetailPage';
 
 function App() {
   return (
@@ -38,6 +40,8 @@ function App() {
       <Route element={<RequireRole role="client" />}>
         <Route element={<AppLayout nav={clientNav} />}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/requests" element={<MyRequestsPage />} />
+          <Route path="/requests/:id" element={<RequestDetailPage />} />
         </Route>
       </Route>
       <Route element={<RequireRole role="admin" />}>

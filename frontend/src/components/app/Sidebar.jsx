@@ -31,6 +31,7 @@ function itemClasses(isActive, collapsed) {
 // onNavigate is optional: the drawer uses it to close itself.
 function Sidebar({
   nav,
+  counts = {},
   collapsed = false,
   onToggleCollapsed,
   onNavigate,
@@ -112,9 +113,14 @@ function Sidebar({
               {section.items.map((item) => {
                 // JSX needs a capital letter to treat a variable as a component.
                 const Icon = item.icon;
+                // 0 or missing means no badge.
+                const count = counts[item.to] ?? 0;
+                // In the icon rail the number has to be part of the name.
+                const name =
+                  count > 0 ? `${item.label} (${count} active)` : item.label;
                 return (
                   <li key={item.to}>
-                    <SidebarTooltip label={item.label} show={collapsed}>
+                    <SidebarTooltip label={name} show={collapsed}>
                       {/* "end" = active only on this exact address. Items with
                           matchChildren are also active on the pages below
                           them. NavLink sets aria-current="page" by itself. */}
@@ -122,13 +128,23 @@ function Sidebar({
                         to={item.to}
                         end={!item.matchChildren}
                         onClick={onNavigate}
-                        aria-label={iconName(item.label)}
+                        aria-label={iconName(name)}
                         className={({ isActive }) =>
                           itemClasses(isActive, collapsed)
                         }
                       >
                         <Icon aria-hidden="true" className="size-5 shrink-0" />
                         <span className={textClass}>{item.label}</span>
+                        {count > 0 && (
+                          <span
+                            className={`rounded-full bg-accent-soft text-xs font-semibold text-warning ${
+                              collapsed ? 'ml-[-0.75rem] -translate-y-3 px-1.5' : 'ml-auto px-2 py-0.5'
+                            }`}
+                          >
+                            {count}
+                            <span className="sr-only"> active</span>
+                          </span>
+                        )}
                       </NavLink>
                     </SidebarTooltip>
                   </li>

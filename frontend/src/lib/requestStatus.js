@@ -40,6 +40,19 @@ export const BUDGET_LABELS = {
   not_sure: 'Not sure yet',
 };
 
+// "₱50k–100k", plus the exact amount when the client typed one.
+export function formatBudget(budgetRange, budgetPhp) {
+  const label = BUDGET_LABELS[budgetRange];
+  // "== null" is true for both null and undefined.
+  if (budgetPhp == null) return label;
+  return `${label} (₱${budgetPhp.toLocaleString('en-US')})`;
+}
+
+// A short code people can quote in an email: the first 8 characters of the id.
+export function shortReference(id) {
+  return id.slice(0, 8).toUpperCase();
+}
+
 // 'submitted' -> 1 ... 'completed' -> 5. Anything else -> 0.
 // indexOf returns -1 when the value is not in the list, and -1 + 1 = 0.
 export function getStepNumber(status) {

@@ -6,9 +6,14 @@ import {
   readSidebarCollapsed,
   saveSidebarCollapsed,
 } from '../../lib/sidebarPreference';
+import { useApiData } from '../../hooks/useApiData';
 import { focusRing } from '../landing/focusRing';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
+
+// For a sidebar with no numbers (admin): nothing is asked from the backend.
+// It lives outside the component so it stays the same function every time.
+const loadNoCounts = async () => ({});
 
 // The frame around every logged-in page: sidebar, top bar, then the page.
 function AppLayout({ nav }) {
@@ -20,6 +25,10 @@ function AppLayout({ nav }) {
   // Desktop sidebar only. We pass the function itself (no brackets), so React
   // calls it once, on the first draw, and the saved width shows immediately.
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  // A page can name itself for the breadcrumb, e.g. a request's title.
+  const [pageTitle, setPageTitle] = useState();
+  // While loading, or if it fails, data is missing and no number is shown.
+  const { data: counts } = useApiData(nav.loadCounts ?? loadNoCounts);
 
   function toggleCollapsed() {
     const next = !collapsed;
@@ -74,6 +83,7 @@ function AppLayout({ nav }) {
       >
         <Sidebar
           nav={nav}
+          counts={counts}
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
           onLogout={handleLogout}
@@ -100,7 +110,12 @@ function AppLayout({ nav }) {
           <X aria-hidden="true" className="size-5" />
         </button>
         <div className="h-full">
-          <Sidebar nav={nav} onNavigate={closeMenu} onLogout={handleLogout} />
+          <Sidebar
+            nav={nav}
+            counts={counts}
+            onNavigate={closeMenu}
+            onLogout={handleLogout}
+          />
         </div>
       </dialog>
 
@@ -110,6 +125,7 @@ function AppLayout({ nav }) {
         <TopBar
           nav={nav}
           user={user}
+          pageTitle={pageTitle}
           hasUnread={false}
           menuOpen={menuOpen}
           onMenuClick={openMenu}
@@ -117,7 +133,8 @@ function AppLayout({ nav }) {
           onLogout={handleLogout}
         />
         <main className="mt-6">
-          <Outlet />
+          {/* context is read by the page with useOutletContext(). */}
+          <Outlet context={{ setPageTitle }} />
         </main>
       </div>
     </div>

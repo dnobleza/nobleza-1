@@ -1,4 +1,17 @@
-import { Globe, Inbox, LayoutDashboard, LayoutGrid } from 'lucide-react';
+import {
+  FolderKanban,
+  Globe,
+  Inbox,
+  LayoutDashboard,
+  LayoutGrid,
+} from 'lucide-react';
+import { getSummary } from '../../services/dashboardService';
+
+// The numbers shown beside sidebar items, keyed by the item's address.
+async function loadClientCounts() {
+  const { counts } = await getSummary();
+  return { '/requests': counts.active };
+}
 
 // What the sidebar and top bar show for each role. Only list pages that exist.
 export const clientNav = {
@@ -7,10 +20,19 @@ export const clientNav = {
   showHelp: true,
   showBell: true,
   badge: null,
+  loadCounts: loadClientCounts,
   sections: [
     {
       label: 'Menu',
-      items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }],
+      items: [
+        { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        {
+          to: '/requests',
+          label: 'My requests',
+          icon: FolderKanban,
+          matchChildren: true,
+        },
+      ],
     },
   ],
 };

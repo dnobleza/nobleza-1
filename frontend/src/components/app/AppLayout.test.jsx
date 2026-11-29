@@ -16,6 +16,8 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
+  // The client layout asks for the active count. By default it never answers.
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
   HTMLDialogElement.prototype.showModal = vi.fn(function showModal() {
     this.open = true;
   });
@@ -253,5 +255,53 @@ describe('admin shell', () => {
     expect(sidebar.queryByText('Need help?')).not.toBeInTheDocument();
     expect(sidebar.queryByText('Clients')).not.toBeInTheDocument();
     expect(sidebar.queryByText('Activity')).not.toBeInTheDocument();
+  });
+});
+
+describe('My requests badge', () => {
+  // A pretend answer from GET /api/v1/dashboard/summary.
+  function answerSummary(status, body) {
+    fetch.mockImplementation(() =>
+      Promise.resolve({ ok: status < 300, status, json: async () => body }),
+    );
+  }
+  const link = (sidebar) =>
+    sidebar.getByRole('link', { name: /^My requests/ });
+
+  it('shows the number of active requests', async () => {
+    answerSummary(200, { counts: { active: 2 } });
+    const { sidebar } = renderLayout();
+
+    expect(
+      await sidebar.findByRole('link', { name: /My requests\s*2\s*active/ }),
+    ).toHaveAttribute('href', '/requests');
+    expect(fetch.mock.calls[0][0]).toBe('/api/v1/dashboard/summary');
+  });
+
+  it('puts the number in the name when the sidebar is collapsed', async () => {
+    localStorage.setItem(KEY, '1');
+    answerSummary(200, { counts: { active: 2 } });
+    const { sidebar } = renderLayout();
+
+    expect(
+      await sidebar.findByRole('link', { name: 'My requests (2 active)' }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['nothing is active', 200, { counts: { active: 0 } }],
+    ['the call fails', 500, { error: 'Database is down' }],
+  ])('has no badge when %s', async (_, status, body) => {
+    answerSummary(status, body);
+    const { sidebar } = renderLayout();
+    // Let the pretend answer arrive.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(link(sidebar)).toHaveTextContent(/^My requests$/);
+  });
+
+  it('asks for nothing in the admin shell', () => {
+    renderLayout(adminNav);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

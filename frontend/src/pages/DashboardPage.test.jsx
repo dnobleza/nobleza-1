@@ -191,6 +191,19 @@ describe('DashboardPage', () => {
     expect(row('Crypto miner')).not.toHaveTextContent(/of 5/);
   });
 
+  it('links to the request list and to the featured request', async () => {
+    openDashboard();
+    const list = await findSection('My requests');
+    const featured = await findSection('Booking app');
+
+    expect(
+      within(list).getByRole('link', { name: 'View all' }),
+    ).toHaveAttribute('href', '/requests');
+    expect(
+      within(featured).getByRole('link', { name: 'View details' }),
+    ).toHaveAttribute('href', '/requests/r-1');
+  });
+
   it('shows the recent updates', async () => {
     openDashboard();
     const card = await findSection('Recent updates');
