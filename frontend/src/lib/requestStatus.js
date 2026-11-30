@@ -44,6 +44,8 @@ export const BUDGET_LABELS = {
 
 // "₱50,000 to ₱100,000", plus the exact amount when the client typed one.
 export function formatBudget(budgetRange, budgetPhp) {
+  // A draft may not have a budget yet.
+  if (budgetRange == null) return '—';
   const label = BUDGET_LABELS[budgetRange];
   // "== null" is true for both null and undefined.
   if (budgetPhp == null) return label;

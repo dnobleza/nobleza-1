@@ -78,7 +78,7 @@ describe('requestService.submitRequest - transaction', () => {
   it('stays a draft when the history insert fails after the status update', async () => {
     const draft = await requestService.createRequest(CLIENT_ID, {
       ...input,
-      intakeAnswers: { business_name: 'Bakery' },
+      intakeAnswers: { project_kind: 'other', business_name: 'Bakery' },
       draft: true,
     });
     const spy = jest
@@ -105,7 +105,7 @@ describe('requestService - the draft row is locked', () => {
   ])('%s waits for the other change and then gets a 409', async (_name, call) => {
     const draft = await requestService.createRequest(CLIENT_ID, {
       ...input,
-      intakeAnswers: { business_name: 'Bakery' },
+      intakeAnswers: { project_kind: 'other', business_name: 'Bakery' },
       draft: true,
     });
     const other = await pool.connect();

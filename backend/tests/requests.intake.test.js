@@ -94,10 +94,12 @@ describe('POST /api/v1/requests - intake answers are checked', () => {
 
 describe('PATCH /api/v1/requests/:id', () => {
   it('merges answers, keeping the ones not sent', async () => {
-    const draft = await createRequest({ intakeAnswers: { business_name: 'Bakery' } });
+    const draft = await createRequest({
+      intakeAnswers: { project_kind: 'business_website', business_name: 'Bakery' },
+    });
 
     const response = await patch(draft.id, {
-      projectType: 'web_app',
+      budgetRange: '25k_50k',
       intakeAnswers: { page_count: '4_6', business_description: '  Bread  ' },
     });
 
@@ -105,11 +107,12 @@ describe('PATCH /api/v1/requests/:id', () => {
     expect(response.body.request).toMatchObject({
       id: draft.id,
       status: 'draft',
-      projectType: 'web_app',
-      budgetRange: '10k_25k',
+      projectType: 'website',
+      budgetRange: '25k_50k',
       history: expect.any(Array),
     });
     expect(response.body.request.intakeAnswers).toEqual({
+      project_kind: 'business_website',
       business_name: 'Bakery',
       page_count: '4_6',
       business_description: 'Bread',
@@ -118,10 +121,10 @@ describe('PATCH /api/v1/requests/:id', () => {
 
   it('removes a key sent as null', async () => {
     const draft = await createRequest({
-      intakeAnswers: { business_name: 'Bakery', page_count: '4_6' },
+      intakeAnswers: { business_name: 'Bakery', business_description: 'Bread' },
     });
 
-    const response = await patch(draft.id, { intakeAnswers: { page_count: null } });
+    const response = await patch(draft.id, { intakeAnswers: { business_description: null } });
 
     expect(response.body.request.intakeAnswers).toEqual({ business_name: 'Bakery' });
   });
@@ -174,13 +177,20 @@ describe('PATCH /api/v1/requests/:id', () => {
 
   it('returns 400 when the merged answers are over 10 KB', async () => {
     const wide = '€'.repeat(500);
+    const longLink = {
+      url: `https://example.com/${'€'.repeat(280)}`,
+      likes: ['colors'],
+      mode: 'inspiration',
+    };
     const draft = await createRequest({
       intakeAnswers: {
-        project_type_other: wide,
+        project_kind: 'api_connect',
+        features: ['other'],
         business_description: wide,
         api_systems: wide,
         api_behavior: wide,
         features_other: wide,
+        references: [longLink, longLink, longLink],
       },
     });
 
@@ -301,7 +311,7 @@ describe('PATCH /api/v1/requests/:id - budget amount', () => {
 });
 
 describe('POST /api/v1/requests/:id/submit', () => {
-  const ready = { intakeAnswers: { business_name: 'Bakery' } };
+  const ready = { intakeAnswers: { project_kind: 'other', business_name: 'Bakery' } };
 
   it('submits a draft and writes exactly one history row', async () => {
     const draft = await createRequest(ready);
@@ -325,7 +335,9 @@ describe('POST /api/v1/requests/:id/submit', () => {
   });
 
   it.each([
-    ['business_name is missing', {}, 'business_name'],
+    ['project_kind is missing', { intakeAnswers: { business_name: 'Bakery' } }, 'project_kind'],
+    ['business_name is missing', { intakeAnswers: { project_kind: 'other' } }, 'business_name'],
+    ['budgetRange is missing', { ...ready, budgetRange: undefined }, 'budgetRange is required'],
     ['custom has no amount', { ...ready, budgetRange: 'custom' }, 'budgetAmount'],
     ['custom has a small amount', { ...ready, budgetRange: 'custom', budgetPhp: 100 }, '5,000'],
   ])('returns 400 when %s and stays a draft', async (_label, overrides, message) => {
@@ -352,7 +364,9 @@ describe('POST /api/v1/requests/:id/submit', () => {
 
 describe('admin_notes', () => {
   it('never appears in a client response', async () => {
-    const draft = await createRequest({ intakeAnswers: { business_name: 'Bakery' } });
+    const draft = await createRequest({
+      intakeAnswers: { project_kind: 'other', business_name: 'Bakery' },
+    });
     await pool.query('UPDATE requests SET admin_notes = $1 WHERE id = $2', ['SECRET-NOTE', draft.id]);
 
     const responses = [
@@ -366,5 +380,226 @@ describe('admin_notes', () => {
       expect(response.status).toBe(200);
       expect(response.text).not.toMatch(/SECRET-NOTE|adminNotes|admin_notes/);
     }
+  });
+});
+
+describe('a draft without a budget yet', () => {
+  it('can be created without budgetRange', async () => {
+    const draft = await createRequest({ budgetRange: undefined });
+
+    expect(draft.budgetRange).toBeNull();
+    expect((await readRow(draft.id)).budget_range).toBeNull();
+  });
+
+  it('can save answers and then the budget', async () => {
+    const draft = await createRequest({ budgetRange: undefined });
+
+    const answers = await patch(draft.id, { intakeAnswers: { business_name: 'Bakery' } });
+    expect(answers.status).toBe(200);
+    expect(answers.body.request.budgetRange).toBeNull();
+
+    const budget = await patch(draft.id, { budgetRange: 'under_10k' });
+    expect(budget.body.request.budgetRange).toBe('under_10k');
+  });
+
+  it.each([
+    ['a request that is not a draft', { draft: false }],
+    ['a draft with a wrong budgetRange', { draft: true, budgetRange: 'a_million' }],
+  ])('is not allowed for %s', async (_label, overrides) => {
+    await expectError(
+      send('post', '', {
+        title: 'Company website',
+        projectType: 'website',
+        description: 'A five page website.',
+        ...overrides,
+      }),
+      400,
+      'budgetRange'
+    );
+  });
+});
+
+describe('project_kind decides the projectType', () => {
+  it('overrides the projectType sent when creating', async () => {
+    const draft = await createRequest({ intakeAnswers: { project_kind: 'mobile_app' } });
+
+    expect(draft.projectType).toBe('mobile_app');
+  });
+
+  it('is applied on PATCH, even over a projectType in the same body', async () => {
+    const draft = await createRequest();
+
+    const response = await patch(draft.id, {
+      projectType: 'other',
+      intakeAnswers: { project_kind: 'booking_system' },
+    });
+
+    expect(response.body.request.projectType).toBe('web_app');
+  });
+
+  it('follows the goal when the client was not sure', async () => {
+    const draft = await createRequest({ intakeAnswers: { project_kind: 'not_sure' } });
+
+    const response = await patch(draft.id, { intakeAnswers: { project_goal: 'take_bookings' } });
+
+    expect(response.body.request.projectType).toBe('web_app');
+  });
+});
+
+describe('changing the project kind', () => {
+  const storeAnswers = {
+    project_kind: 'online_store',
+    business_name: 'Bakery',
+    product_count: 'under_30',
+    payment_methods: ['cod'],
+    features: ['payments'],
+  };
+
+  it('removes the old detail answers and keeps the rest', async () => {
+    const draft = await createRequest({ intakeAnswers: storeAnswers });
+
+    const response = await patch(draft.id, { intakeAnswers: { project_kind: 'mobile_app' } });
+
+    const expected = {
+      project_kind: 'mobile_app',
+      business_name: 'Bakery',
+      features: ['payments'],
+    };
+    expect(response.status).toBe(200);
+    expect(response.body.request.intakeAnswers).toEqual(expected);
+    expect(response.body.request.projectType).toBe('mobile_app');
+    expect((await readRow(draft.id)).intake_answers).toEqual(expected);
+  });
+
+  it('removes them when the goal changes too', async () => {
+    const draft = await createRequest({
+      intakeAnswers: {
+        project_kind: 'not_sure',
+        project_goal: 'sell_online',
+        product_count: 'under_30',
+      },
+    });
+
+    const response = await patch(draft.id, { intakeAnswers: { project_goal: 'get_customers' } });
+
+    expect(response.body.request.intakeAnswers).toEqual({
+      project_kind: 'not_sure',
+      project_goal: 'get_customers',
+    });
+  });
+
+  it('still rejects an old-group answer sent in the same PATCH', async () => {
+    const draft = await createRequest({ intakeAnswers: storeAnswers });
+
+    await expectError(
+      patch(draft.id, { intakeAnswers: { project_kind: 'mobile_app', product_count: '30_100' } }),
+      400,
+      'product_count'
+    );
+
+    expect((await readRow(draft.id)).intake_answers).toEqual(storeAnswers);
+  });
+});
+
+describe('PATCH /api/v1/requests/:id - removing with null', () => {
+  const withLogin = { features: ['login'], login_who: 'staff', login_roles: 'yes' };
+
+  it.each([
+    ['login_who is still set', { features: ['payments'], login_roles: null }],
+    ['login_roles is still set', { features: ['payments'], login_who: null }],
+    ['features is removed and both are still set', { features: null }],
+  ])('returns 400 when %s, and changes nothing', async (_label, intakeAnswers) => {
+    const draft = await createRequest({ intakeAnswers: withLogin });
+
+    await expectError(patch(draft.id, { intakeAnswers }), 400, 'login');
+
+    expect((await readRow(draft.id)).intake_answers).toEqual(withLogin);
+  });
+
+  it('removes login when both follow-ups are null in the same PATCH', async () => {
+    const draft = await createRequest({ intakeAnswers: withLogin });
+
+    const response = await patch(draft.id, {
+      intakeAnswers: { features: ['payments'], login_who: null, login_roles: null },
+    });
+
+    expect(response.status).toBe(200);
+    expect((await readRow(draft.id)).intake_answers).toEqual({ features: ['payments'] });
+  });
+
+  it('lets a draft lose business_name, and then submit returns 400', async () => {
+    const draft = await createRequest({
+      intakeAnswers: { project_kind: 'other', business_name: 'Bakery' },
+    });
+
+    const response = await patch(draft.id, { intakeAnswers: { business_name: null } });
+
+    expect(response.status).toBe(200);
+    expect(response.body.request.intakeAnswers).toEqual({ project_kind: 'other' });
+    await expectError(submit(draft.id), 400, 'business_name');
+    expect((await readRow(draft.id)).status).toBe('draft');
+  });
+
+  it('clears budget_php with budgetAmount null, and then submit asks for an amount', async () => {
+    const draft = await createRequest({
+      budgetRange: 'custom',
+      budgetPhp: 7000,
+      intakeAnswers: { project_kind: 'other', business_name: 'Bakery' },
+    });
+
+    const response = await patch(draft.id, { budgetAmount: null });
+
+    expect(response.status).toBe(200);
+    expect(response.body.request).toMatchObject({ budgetRange: 'custom', budgetPhp: null });
+    expect((await readRow(draft.id)).budget_php).toBeNull();
+    await expectError(submit(draft.id), 400, 'budgetAmount');
+  });
+
+  it.each([
+    ['the saved range is not custom', {}],
+    ['the same PATCH picks another range', { budgetRange: '25k_50k' }],
+  ])('accepts budgetAmount null when %s', async (_label, extra) => {
+    const draft = await createRequest({ budgetPhp: 12000 });
+
+    const response = await patch(draft.id, { ...extra, budgetAmount: null });
+
+    expect(response.status).toBe(200);
+    expect(response.body.request.budgetPhp).toBeNull();
+  });
+
+  it('rejects budgetRange null and changes nothing', async () => {
+    const draft = await createRequest();
+
+    await expectError(patch(draft.id, { budgetRange: null }), 400, 'budgetRange');
+
+    expect((await readRow(draft.id)).budget_range).toBe('10k_25k');
+  });
+});
+
+describe('POST /api/v1/requests/:id/submit - the api path', () => {
+  const base = { project_kind: 'api_connect', business_name: 'Bakery' };
+  const systems = { api_systems: 'Shop and stock' };
+  const behavior = { api_behavior: 'Sync every order' };
+
+  it.each([
+    ['both are missing', {}, 'api_systems'],
+    ['only api_behavior is missing', systems, 'api_behavior'],
+    ['only api_systems is missing', behavior, 'api_systems'],
+  ])('returns 400 when %s and stays a draft', async (_label, answers, message) => {
+    const draft = await createRequest({ intakeAnswers: { ...base, ...answers } });
+
+    await expectError(submit(draft.id), 400, `${message} is required before submitting`);
+
+    expect((await readRow(draft.id)).status).toBe('draft');
+    expect(await readHistory(draft.id)).toHaveLength(1);
+  });
+
+  it('returns 200 when both are present', async () => {
+    const draft = await createRequest({ intakeAnswers: { ...base, ...systems, ...behavior } });
+
+    const response = await submit(draft.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body.request.status).toBe('submitted');
   });
 });

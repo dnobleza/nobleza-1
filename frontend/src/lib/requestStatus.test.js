@@ -11,6 +11,10 @@ describe('formatBudget', () => {
     expect(formatBudget('50k_100k', null)).toBe('₱50,000 to ₱100,000');
   });
 
+  it('shows a dash for a draft with no budget yet', () => {
+    expect(formatBudget(null, null)).toBe('—');
+  });
+
   it('adds the exact amount when the client typed one', () => {
     expect(formatBudget('50k_100k', 80000)).toBe('₱50,000 to ₱100,000 (₱80,000)');
   });

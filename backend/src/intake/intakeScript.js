@@ -1,173 +1,93 @@
-// The "Start a project" script. This is the ONE place that lists the questions, the allowed answers
-// and their limits. The frontend chat is built from it, and the server checks answers against it.
+// The "Start a project" script: the checks. The questions themselves are in intakeSteps.js, the ONE
+// place that lists them. The frontend chat is built from it, and the server checks answers against it.
 
 const ValidationError = require('../errors/ValidationError');
 const { isPlainObject, rejectText, NULL_CHAR, UNPAIRED_SURROGATE } = require('../utils/text');
 const { MIN_PROJECT_PRICE, MAX_BUDGET_AMOUNT } = require('./pricing');
-
-// Must match the CHECK constraints in the database: project types come from the create-requests
-// migration, budget ranges from the budget-tiers migration.
-const PROJECT_TYPES = [
-  'website',
-  'web_app',
-  'mobile_app',
-  'automation',
-  'ui_ux',
-  'maintenance',
-  'api',
-  'other',
-  'not_sure',
-];
-// "custom" = the client typed an exact amount.
-const BUDGET_RANGES = [
-  'under_10k',
-  '10k_25k',
-  '25k_50k',
-  '50k_100k',
-  'above_100k',
-  'custom',
-  'not_sure',
-];
+const { PROJECT_TYPES, BUDGET_RANGES, MAX_URL, STEPS, MESSAGES } = require('./intakeSteps');
 
 const MAX_INTAKE_BYTES = 10 * 1024;
-const MAX_URL = 300;
-const YES_NO = ['yes', 'no', 'not_sure'];
 
-// Small helpers so each question below fits on a line or two.
-const single = (id, options, extra) => ({ id, type: 'single', options, ...extra });
-const multi = (id, options, extra) => ({ id, type: 'multi', options, ...extra });
-const text = (id, maxLength, extra) => ({ id, type: 'text', maxLength, ...extra });
+// The detail groups of the "details" step: { website: [...], store: [...], ... }.
+const DETAIL_GROUPS = STEPS.find((step) => step.groups).groups;
 
-// "requires" = the answer is only allowed when another answer includes a value.
-const NEEDS_LOGIN = { requires: { key: 'features', includes: 'login' } };
-
-// The shape of one entry in "references".
-const REFERENCE_FIELDS = {
-  url: { type: 'url', maxLength: MAX_URL },
-  likes: multi('likes', ['colors', 'layout', 'style', 'feature', 'everything']),
-  mode: single('mode', ['inspiration', 'match_closely']),
-};
-
-// The steps only group the questions for the chat. Answers are saved flat: { page_count: '4_6' }.
-const STEPS = [
-  {
-    id: 'goal',
-    questions: [
-      single('project_goal', [
-        'sell_online',
-        'get_customers',
-        'take_bookings',
-        'run_business_faster',
-        'not_sure',
-      ]),
-      text('project_type_other', 500),
-    ],
-  },
-  {
-    id: 'business',
-    questions: [
-      text('business_name', 100, { requiredAtSubmit: true }),
-      text('business_description', 500),
-    ],
-  },
-  {
-    id: 'website',
-    questions: [
-      single('page_count', ['1_3', '4_6', '7_plus', 'not_sure']),
-      single('has_branding', ['yes', 'logo_only', 'no', 'not_sure']),
-      single('has_domain', YES_NO),
-    ],
-  },
-  {
-    id: 'store',
-    questions: [
-      single('product_count', ['under_30', '30_100', 'over_100', 'not_sure']),
-      multi('payment_methods', ['cards_ewallets', 'cod', 'bank_transfer', 'not_sure']),
-    ],
-  },
-  {
-    id: 'booking',
-    questions: [
-      single('booking_target', ['appointments', 'classes', 'rooms_equipment', 'other']),
-      single('booking_payment', YES_NO),
-    ],
-  },
-  {
-    id: 'system',
-    questions: [
-      single('system_users', ['just_me', 'staff', 'customers', 'staff_and_customers']),
-      multi('system_manages', ['records', 'orders', 'schedules', 'reports', 'other']),
-    ],
-  },
-  {
-    id: 'mobile',
-    questions: [
-      single('mobile_platform', ['android', 'ios', 'both', 'not_sure']),
-      single('mobile_has_system', YES_NO),
-    ],
-  },
-  {
-    id: 'api',
-    questions: [text('api_systems', 500), text('api_behavior', 500)],
-  },
-  {
-    id: 'features',
-    questions: [
-      multi('features', [
-        'login',
-        'payments',
-        'booking',
-        'admin_dashboard',
-        'contact_form',
-        'email_notifications',
-        'other',
-        'not_sure',
-      ]),
-      text('features_other', 500),
-      single('login_who', ['customers', 'staff', 'both', 'not_sure'], NEEDS_LOGIN),
-      single('login_roles', YES_NO, NEEDS_LOGIN),
-    ],
-  },
-  {
-    id: 'references',
-    questions: [{ id: 'references', type: 'urls', maxItems: 3, fields: REFERENCE_FIELDS }],
-  },
-  {
-    id: 'style',
-    questions: [single('style', ['modern_minimal', 'bold_colorful', 'professional', 'not_sure'])],
-  },
-  {
-    id: 'timeline',
-    questions: [single('timeline', ['1_month', '1_2_months', '3_plus', 'flexible', 'not_sure'])],
-  },
-  {
-    id: 'notes',
-    questions: [text('extra_notes', 1000)],
-  },
-];
-
-// Every question by its id, for example QUESTIONS.page_count. Built from STEPS: no second list.
-const QUESTIONS = Object.fromEntries(
-  STEPS.flatMap((step) => step.questions).map((question) => [question.id, question])
+const ALL_QUESTIONS = STEPS.flatMap(
+  (step) => step.questions ?? Object.values(step.groups).flat()
 );
 
+// Every intake answer by its id, for example QUESTIONS.page_count. Built from STEPS: no second list.
+// Budget questions are left out: they are saved in columns, not in intakeAnswers.
+const QUESTIONS = Object.fromEntries(
+  ALL_QUESTIONS.filter((question) => question.target === 'answer').map((question) => [
+    question.id,
+    question,
+  ])
+);
+
+// Which detail group a key belongs to, for example GROUP_OF.page_count is 'website'.
+const GROUP_OF = Object.fromEntries(
+  Object.entries(DETAIL_GROUPS).flatMap(([group, questions]) =>
+    questions.map((question) => [question.id, group])
+  )
+);
+
+// The option the client's answers point to. When they were not sure, the goal decides.
+function chosenOption({ project_kind: kind, project_goal: goal }) {
+  const source = kind === 'not_sure' && goal ? 'project_goal' : 'project_kind';
+  const value = source === 'project_goal' ? goal : kind;
+  // "?." gives undefined when there is no answer yet.
+  return QUESTIONS[source].options.find((option) => option.value === value);
+}
+
+// undefined = the answers do not say what to build yet.
+function projectTypeFor(answers) {
+  return chosenOption(answers)?.projectType;
+}
+
+// undefined = no detail questions.
+function detailGroupFor(answers) {
+  return chosenOption(answers)?.details;
+}
+
+// When the detail group changes, the saved answers of the old group are removed.
+// Returns the saved answers without them. "merged" is what the answers would be after the change.
+function dropInactiveDetails(saved, merged) {
+  const oldGroup = detailGroupFor(saved);
+  if (!oldGroup || oldGroup === detailGroupFor(merged)) return saved;
+  return Object.fromEntries(Object.entries(saved).filter(([key]) => GROUP_OF[key] !== oldGroup));
+}
+
+// Is the "when" rule of a question true for these answers?
+function matchesWhen(when, answers) {
+  const value = answers[when.key];
+  if (when.isEmpty) return value === undefined || value.length === 0;
+  if (when.includes !== undefined) return value?.includes(when.includes) === true;
+  return value === when.equals;
+}
+
+function describeWhen({ key, equals, includes, isEmpty }) {
+  if (isEmpty) return `${key} is empty`;
+  if (includes !== undefined) return `${key} includes ${includes}`;
+  return `${key} is ${equals}`;
+}
+
+const valuesOf = (question) => question.options.map((option) => option.value);
+
 function checkSingle(value, question, name) {
-  if (!question.options.includes(value)) {
-    throw new ValidationError(`${name} must be one of: ${question.options.join(', ')}`);
+  const allowed = valuesOf(question);
+  if (!allowed.includes(value)) {
+    throw new ValidationError(`${name} must be one of: ${allowed.join(', ')}`);
   }
   return value;
 }
 
 function checkMulti(value, question, name) {
+  const allowed = valuesOf(question);
   const allKnown =
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((item) => question.options.includes(item));
+    Array.isArray(value) && value.length > 0 && value.every((item) => allowed.includes(item));
   // A Set keeps each value once, so a smaller size means something was repeated.
   if (!allKnown || new Set(value).size !== value.length) {
-    throw new ValidationError(
-      `${name} must be a list without repeats of: ${question.options.join(', ')}`
-    );
+    throw new ValidationError(`${name} must be a list without repeats of: ${allowed.join(', ')}`);
   }
   if (value.includes('not_sure') && value.length > 1) {
     throw new ValidationError(`${name}: not_sure cannot be combined with other values`);
@@ -195,14 +115,15 @@ function checkUrl(value, name) {
 }
 
 function checkReference(value) {
-  const allowed = Object.keys(REFERENCE_FIELDS);
+  const { fields } = QUESTIONS.references;
+  const allowed = Object.keys(fields);
   if (!isPlainObject(value) || Object.keys(value).some((key) => !allowed.includes(key))) {
     throw new ValidationError(`Each of the references must be { ${allowed.join(', ')} }`);
   }
   return {
     url: checkUrl(value.url, 'references url'),
-    likes: checkMulti(value.likes, REFERENCE_FIELDS.likes, 'references likes'),
-    mode: checkSingle(value.mode, REFERENCE_FIELDS.mode, 'references mode'),
+    likes: checkMulti(value.likes, fields.likes, 'references likes'),
+    mode: checkSingle(value.mode, fields.mode, 'references mode'),
   };
 }
 
@@ -238,8 +159,24 @@ function checkAnswersObject(answers) {
   rejectText({ intakeAnswers: answers }, UNPAIRED_SURROGATE, 'unpaired surrogates');
 }
 
+// One answer against the rest: is it allowed to be there at all?
+function checkAllowed(key, answers) {
+  if (!appliesTo(key, answers)) {
+    throw new ValidationError(`${key} does not apply to this kind of project`);
+  }
+  const { when } = QUESTIONS[key];
+  if (when && !matchesWhen(when, answers)) {
+    throw new ValidationError(`${key} is only allowed when ${describeWhen(when)}`);
+  }
+}
+
+// A detail question only applies when its group is the chosen one. All others always apply.
+function appliesTo(key, answers) {
+  return !GROUP_OF[key] || GROUP_OF[key] === detailGroupFor(answers);
+}
+
 // Checks a complete set of answers and returns the cleaned copy.
-// forSubmit: true also demands the answers marked requiredAtSubmit.
+// forSubmit: true also demands the answers marked requiredAtSubmit, where the question applies.
 function checkAnswers(answers, { forSubmit = false } = {}) {
   checkAnswersObject(answers);
 
@@ -248,17 +185,17 @@ function checkAnswers(answers, { forSubmit = false } = {}) {
     cleaned[key] = checkAnswerValue(key, value);
   }
 
-  for (const question of Object.values(QUESTIONS)) {
-    const { id, requires, requiredAtSubmit } = question;
-    const answered = Object.hasOwn(cleaned, id);
-    // "?." gives undefined instead of an error when there is no features answer.
-    if (answered && requires && !cleaned[requires.key]?.includes(requires.includes)) {
-      throw new ValidationError(
-        `${id} is only allowed when ${requires.key} includes ${requires.includes}`
-      );
-    }
-    if (forSubmit && requiredAtSubmit && !answered) {
-      throw new ValidationError(`${id} is required before submitting`);
+  for (const key of Object.keys(cleaned)) {
+    checkAllowed(key, cleaned);
+  }
+
+  if (forSubmit) {
+    const missing = Object.values(QUESTIONS).find(
+      ({ id, requiredAtSubmit }) =>
+        requiredAtSubmit && appliesTo(id, cleaned) && !Object.hasOwn(cleaned, id)
+    );
+    if (missing) {
+      throw new ValidationError(`${missing.id} is required before submitting`);
     }
   }
   return cleaned;
@@ -268,6 +205,7 @@ function checkAnswers(answers, { forSubmit = false } = {}) {
 function getPublicScript() {
   return {
     steps: STEPS,
+    messages: MESSAGES,
     // Fields that are saved in their own columns, not in intakeAnswers.
     requestFields: {
       projectType: { options: PROJECT_TYPES },
@@ -284,5 +222,7 @@ module.exports = {
   checkAnswerValue,
   checkAnswersObject,
   checkAnswers,
+  projectTypeFor,
+  dropInactiveDetails,
   getPublicScript,
 };

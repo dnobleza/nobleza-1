@@ -2,7 +2,11 @@ const requestRepository = require('../repositories/request.repository');
 const NotFoundError = require('../errors/NotFoundError');
 const ConflictError = require('../errors/ConflictError');
 const ValidationError = require('../errors/ValidationError');
-const { checkAnswers } = require('../intake/intakeScript');
+const {
+  checkAnswers,
+  projectTypeFor,
+  dropInactiveDetails,
+} = require('../intake/intakeScript');
 const { MIN_PROJECT_PRICE, MAX_BUDGET_AMOUNT } = require('../intake/pricing');
 const { withTransaction } = require('../config/db');
 
@@ -20,7 +24,8 @@ function createRequest(clientId, input) {
         clientId,
         status,
         title: input.title,
-        projectType: input.projectType,
+        // The project_kind answer wins over the projectType that was sent.
+        projectType: projectTypeFor(input.intakeAnswers) ?? input.projectType,
         description: input.description,
         budgetRange: input.budgetRange,
         budgetPhp: input.budgetPhp,
@@ -74,6 +79,8 @@ function mergeAnswers(saved, changes = {}) {
 
 // The budget_php to save. Only "custom" may have an amount sent with it.
 function nextBudgetPhp(current, changes) {
+  // null clears the amount, whatever the range is.
+  if (changes.budgetAmount === null) return null;
   const budgetRange = changes.budgetRange ?? current.budgetRange;
   if (changes.budgetAmount !== undefined) {
     if (budgetRange !== 'custom') {
@@ -90,11 +97,14 @@ function nextBudgetPhp(current, changes) {
 async function updateDraft(clientId, requestId, changes) {
   await withTransaction(async (db) => {
     const current = await lockDraft(clientId, requestId, db);
-    const intakeAnswers = checkAnswers(mergeAnswers(current.intakeAnswers, changes.intakeAnswers));
+    // A new kind of project removes the old detail answers, then the rest is checked as one set.
+    const merged = mergeAnswers(current.intakeAnswers, changes.intakeAnswers);
+    const kept = dropInactiveDetails(current.intakeAnswers, merged);
+    const intakeAnswers = checkAnswers(mergeAnswers(kept, changes.intakeAnswers));
     await requestRepository.updateDraft(
       requestId,
       {
-        projectType: changes.projectType ?? current.projectType,
+        projectType: projectTypeFor(intakeAnswers) ?? changes.projectType ?? current.projectType,
         budgetRange: changes.budgetRange ?? current.budgetRange,
         budgetPhp: nextBudgetPhp(current, changes),
         intakeAnswers,
@@ -106,9 +116,14 @@ async function updateDraft(clientId, requestId, changes) {
   return getRequest(clientId, requestId);
 }
 
-// project_type and budget_range need no check here: the database never allows them to be empty.
+// project_type needs no check here: the database never allows it to be empty.
 function checkReadyToSubmit({ intakeAnswers, budgetRange, budgetPhp }) {
   checkAnswers(intakeAnswers, { forSubmit: true });
+
+  // Only a draft may have no budget.
+  if (budgetRange === null) {
+    throw new ValidationError('budgetRange is required before submitting');
+  }
 
   const hasAmount =
     budgetPhp !== null && budgetPhp >= MIN_PROJECT_PRICE && budgetPhp <= MAX_BUDGET_AMOUNT;
