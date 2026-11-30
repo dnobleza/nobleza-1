@@ -16,7 +16,7 @@ Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folde
 | `title` | text, not null | 3–120 chars, trimmed |
 | `project_type` | text, not null + CHECK | `website`, `web_app`, `mobile_app`, `automation`, `ui_ux`, `maintenance`, `api`, `other`, `not_sure` |
 | `description` | text, not null | 5–5,000 chars, trimmed |
-| `budget_range` | text, not null + CHECK | `under_10k`, `10k_25k`, `25k_50k`, `50k_100k`, `above_100k`, `custom` (client typed an exact amount), `not_sure` (PHP). Changed by the `budget-tiers` migration: old `under_50k` rows became `not_sure`, `100k_250k` and `above_250k` became `above_100k` |
+| `budget_range` | text + CHECK, null only while `status = draft` (`draft-budget-nullable` migration) | `under_10k`, `10k_25k`, `25k_50k`, `50k_100k`, `above_100k`, `custom` (client typed an exact amount), `not_sure` (PHP). Changed by the `budget-tiers` migration: old `under_50k` rows became `not_sure`, `100k_250k` and `above_250k` became `above_100k` |
 | `budget_php` | integer, nullable | On `POST`: 0 to 2,147,483,647. On `PATCH` (as `budgetAmount`): see §3 "Budget amount" |
 | `target_deadline` | date, nullable | today or later (Asia/Manila) on create |
 | `reference_links` | text[], not null, default `{}` | at most 5, `http` or `https` only |
@@ -27,7 +27,7 @@ Fits the existing backend: Express 5, plain JavaScript (CommonJS), layered folde
 
 Indexes: `(client_id, updated_at DESC)` for client lists; `(status, updated_at)` for admin queues.
 
-Allowed values are repeated in the CHECK constraints (migration) and in `intake/intakeScript.js`. Changing a list needs a new migration and a script change.
+Allowed values are repeated in the CHECK constraints (migration) and in `intake/intakeSteps.js`. Changing a list needs a new migration and a script change.
 
 ### Deleting users
 - `client_id` cascades today **only because no feature deletes users**: deleting a user row removes their requests and history.
@@ -86,6 +86,8 @@ Body: `{ title, projectType, description, budgetRange, budgetPhp?, targetDeadlin
 - Text containing a null character or an unpaired surrogate → 400.
 - `targetDeadline` is `YYYY-MM-DD`.
 - `intakeAnswers` is checked against the intake script: an unknown key or value → 400.
+- `budgetRange` may be left out only with `draft: true`.
+- With a `project_kind` answer, the server sets `projectType` from the script, replacing the one sent.
 
 `request`: `{ id, title, projectType, description, budgetRange, budgetPhp, targetDeadline, referenceLinks, intakeAnswers, status, createdAt, updatedAt }`
 
@@ -116,26 +118,34 @@ Each item: `{ id, title, projectType, budgetRange, budgetPhp, targetDeadline, st
 
 #### `GET /intake/script` → `200 { script, pricing }`
 - Client only. Fixed data, no database.
-- `script.steps`: `[{ id, questions }]`. A question has `id`, `type` (`single`, `multi`, `text`, `urls`) and its rules (`options`, `maxLength`, `maxItems`, `fields`, `requires`, `requiredAtSubmit`).
+- `script.steps`: the 7 chat steps in order, `{ id, title, questions }`: `build`, `about`, `details`, `features`, `look`, `budget`, `review`. `details` has `groups` instead of `questions` (`website`, `store`, `booking`, `system`, `mobile`, `api`); only one group is asked.
+- A question: `id`, `type` (`single`, `multi`, `text`, `urls`, `amount`), `prompt`, `target` (`answer`, `budgetRange`, `budgetAmount`), and its rules (`options`, `maxLength`, `maxItems`, `fields`, `min`, `max`, `when`, `otherAnswer`, `optional`, `requiredInStep`, `requiredAtSubmit`).
+- An option: `{ value, label }`, plus where it applies `projectType`, `details` (group to ask), `say` (what Pilandok says) or `showStarterPackage`.
+- `script.messages`: `{ afterSubmit, clearDetailsWarning }`.
 - `script.requestFields`: options for `projectType` and `budgetRange`, and `budgetAmount: { min, max, onlyWith }`.
-- `pricing`: `{ minProjectPrice, starterPackage: { price, includes, excludes, clientSupplies } }`.
+- `pricing`: `{ minProjectPrice, starterPackageShowBelow, starterPackage: { price, includes, excludes, clientSupplies } }`.
 
-#### Intake script — `src/intake/intakeScript.js`
-The single source of truth for questions, allowed values and limits; it also holds the project type and budget range lists. To change a question, change this file and `tests/intakeScript.test.js`.
+#### Intake script — `src/intake/intakeSteps.js` (data) and `intakeScript.js` (checks)
+The single source of truth for questions, wording, branching and limits; it also holds the project type and budget range lists. To change a question, change `intakeSteps.js` and `tests/intakeScript.test.js`.
 - Answers are saved **flat** (`{ "page_count": "4_6" }`); steps only group questions for the chat.
+- `project_kind` is what the client tapped. When it is `not_sure`, `project_goal` decides the detail group and `projectType`.
+- A detail answer is only allowed when its group is the chosen one.
+- `when` rules (`{ key, equals }`, `{ key, includes }`, `{ key, isEmpty }`): `project_goal`, `project_type_other`, `features_other`, `booking_target_other`, `system_manages_other`, `login_who`, `login_roles`, `style` (only without references).
 - Text is trimmed, 1 to its max length, stored as plain text. Null characters and unpaired surrogates → 400.
 - `multi`: no repeats, not empty, `not_sure` only on its own.
-- `login_who`, `login_roles`: only when `features` includes `login`.
 - `references`: at most 3 of `{ url, likes, mode }`, all three required. `url` is `http://` or `https://`, at most 300 chars. **The server never fetches it.**
-- Required to submit: `business_name`.
+- Required to submit: `project_kind`, `business_name`, `budgetRange`, the amount when it is `custom`, and both `api_systems` and `api_behavior` on the `api` detail path.
+- `optional` and `requiredInStep` only guide the chat; the server demands only `requiredAtSubmit`. A detail question marked `requiredAtSubmit` is demanded only when its group is the chosen one.
 
 #### Pricing — `src/intake/pricing.js`
-`MIN_PROJECT_PRICE = 5000` (PHP), `MAX_BUDGET_AMOUNT = 100000000` and `STARTER_PACKAGE`. The server owns the numbers. There is no estimator, add-on price or payment plan.
+`MIN_PROJECT_PRICE = 5000` (PHP), `MAX_BUDGET_AMOUNT = 100000000`, `STARTER_PACKAGE_SHOW_BELOW = 25000` and `STARTER_PACKAGE`. The server owns the numbers. There is no estimator, add-on price or payment plan.
 
 #### `PATCH /requests/:id` → `200 { request }` (same shape as `GET /requests/:id`)
 Body, at least one of: `{ projectType?, budgetRange?, budgetAmount?, intakeAnswers? }`. Any other field → 400.
 - Drafts only, otherwise 409. Someone else's or missing → 404.
 - `intakeAnswers` is merged into the saved answers key by key; `null` removes a key. The merged result is checked, so removing `login` from `features` needs `login_who: null` and `login_roles: null` in the same call.
+- When `project_kind` or `project_goal` changes the detail group, the server removes the old group's saved answers in the same transaction. Every other rule still gives a 400, so send those keys as `null`.
+- With a `project_kind` answer, `projectType` comes from the script, whatever the body says.
 - The row is locked (`SELECT ... FOR UPDATE`) inside one transaction.
 - `title` and `description` cannot be changed here.
 
@@ -143,10 +153,12 @@ Body, at least one of: `{ projectType?, budgetRange?, budgetAmount?, intakeAnswe
 - `budgetAmount`: whole number from 5,000 to 100,000,000, saved in `budget_php` and returned as `budgetPhp`.
 - Only allowed when the range is `custom`. Sending `budgetRange: "custom"` requires it in the same call.
 - Changing `budgetRange` to anything else clears `budget_php`.
+- `budgetAmount: null` clears `budget_php` (not together with `budgetRange: "custom"`). A `custom` draft without an amount cannot be submitted.
+- `budgetRange: null` → 400.
 
 #### `POST /requests/:id/submit` → `200 { request }`
 - Drafts only; a repeat → 409. Someone else's or missing → 404.
-- Needs `business_name`; a `custom` budget needs an amount from 5,000 to 100,000,000. (`projectType` and `budgetRange` can never be empty.)
+- Needs `project_kind`, `business_name` and `budgetRange` (plus `api_systems` and `api_behavior` on the `api` path); a `custom` budget needs an amount from 5,000 to 100,000,000. (`projectType` can never be empty.)
 - Status change and history row in one transaction, with the row locked.
 
 ### Client (planned)
@@ -205,7 +217,8 @@ Text containing a null character or an unpaired surrogate (`note`, `adminNotes`,
 backend/src/
 ├── config/db.js                  pool, query(), withTransaction()
 ├── db/migrations/                1795855247441_create-requests.js (both tables)
-├── intake/intakeScript.js          questions, allowed values, answer checks
+├── intake/intakeSteps.js           questions, wording, branching
+├── intake/intakeScript.js          answer checks
 ├── intake/pricing.js               price floor and starter package
 ├── controllers/intake.controller.js
 ├── routes/intake.routes.js         mounted at /intake in routes/index.js

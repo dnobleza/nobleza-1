@@ -2,6 +2,8 @@
 
 const MIN_PROJECT_PRICE = 5000;
 const MAX_BUDGET_AMOUNT = 100000000;
+// A typed budget below this is shown the starter package.
+const STARTER_PACKAGE_SHOW_BELOW = 25000;
 
 const STARTER_PACKAGE = {
   price: MIN_PROJECT_PRICE,
@@ -21,4 +23,9 @@ const STARTER_PACKAGE = {
   clientSupplies: ['Text', 'Photos'],
 };
 
-module.exports = { MIN_PROJECT_PRICE, MAX_BUDGET_AMOUNT, STARTER_PACKAGE };
+module.exports = {
+  MIN_PROJECT_PRICE,
+  MAX_BUDGET_AMOUNT,
+  STARTER_PACKAGE_SHOW_BELOW,
+  STARTER_PACKAGE,
+};

@@ -54,6 +54,12 @@ function readChoice(value, field, choices) {
   return value;
 }
 
+// A draft may not have a budget yet. A submitted request must.
+function readBudgetRange(value, isDraft) {
+  if (isDraft && isMissing(value)) return null;
+  return readChoice(value, 'budgetRange', BUDGET_RANGES);
+}
+
 function readBudgetPhp(value) {
   if (isMissing(value)) return null;
   if (!Number.isInteger(value) || value < 0 || value > MAX_BUDGET_PHP) {
@@ -138,7 +144,7 @@ function validateCreate(req, res, next) {
     title: readText(body.title, 'title', 3, 120),
     projectType: readChoice(body.projectType, 'projectType', PROJECT_TYPES),
     description: readText(body.description, 'description', 5, 5000),
-    budgetRange: readChoice(body.budgetRange, 'budgetRange', BUDGET_RANGES),
+    budgetRange: readBudgetRange(body.budgetRange, body.draft === true),
     budgetPhp: readBudgetPhp(body.budgetPhp),
     targetDeadline: readTargetDeadline(body.targetDeadline),
     referenceLinks: readReferenceLinks(body.referenceLinks),
@@ -199,7 +205,9 @@ function validateUpdate(req, res, next) {
     changes.budgetRange = readChoice(body.budgetRange, 'budgetRange', BUDGET_RANGES);
   }
   if (body.budgetAmount !== undefined) {
-    changes.budgetAmount = readBudgetAmount(body.budgetAmount);
+    // null clears the saved amount. Picking "custom" in the same call still needs a real amount.
+    const clears = body.budgetAmount === null && changes.budgetRange !== 'custom';
+    changes.budgetAmount = clears ? null : readBudgetAmount(body.budgetAmount);
   }
   // Choosing "custom" means typing the amount in the same step.
   if (changes.budgetRange === 'custom' && changes.budgetAmount === undefined) {

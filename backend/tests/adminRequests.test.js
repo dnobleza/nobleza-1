@@ -301,7 +301,7 @@ describe('GET /api/v1/admin/requests/:id', () => {
     const created = await createRequest(clientA, {
       budgetPhp: 80000,
       referenceLinks: ['https://example.com'],
-      intakeAnswers: { page_count: '4_6' },
+      intakeAnswers: { project_kind: 'business_website', page_count: '4_6' },
     });
     expect((await changeStatus(created.id, { status: 'in_review', note: 'Reading it' })).status).toBe(200);
     expect((await changeStatus(created.id, { status: 'quoted' })).status).toBe(200);
@@ -320,7 +320,7 @@ describe('GET /api/v1/admin/requests/:id', () => {
       budgetPhp: 80000,
       targetDeadline: null,
       referenceLinks: ['https://example.com'],
-      intakeAnswers: { page_count: '4_6' },
+      intakeAnswers: { project_kind: 'business_website', page_count: '4_6' },
       status: 'quoted',
       lastStep: 3,
       adminNotes: 'Ask about hosting',

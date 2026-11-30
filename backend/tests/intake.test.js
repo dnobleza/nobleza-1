@@ -32,7 +32,8 @@ describe('GET /api/v1/intake/script', () => {
 
     expect(response.status).toBe(200);
     const { steps, requestFields } = response.body.script;
-    const questions = steps.flatMap((step) => step.questions);
+    const questions = steps.flatMap((step) => step.questions ?? Object.values(step.groups).flat());
+    expect(steps).toHaveLength(7);
     expect(questions.find((q) => q.id === 'business_name')).toMatchObject({
       type: 'text',
       maxLength: 100,
@@ -48,6 +49,7 @@ describe('GET /api/v1/intake/script', () => {
 
     expect(response.body.pricing).toEqual({
       minProjectPrice: 5000,
+      starterPackageShowBelow: 25000,
       starterPackage: {
         price: 5000,
         includes: [
